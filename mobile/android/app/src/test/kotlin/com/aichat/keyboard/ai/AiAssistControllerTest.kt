@@ -22,6 +22,13 @@ class AiAssistControllerTest {
         /** The field is longer than the read cap: only part of it is visible. */
         var truncated = false
         var replaceWorks = true
+        var insertWorks = true
+        val inserted = mutableListOf<String>()
+        override fun insertAtCursor(text: String): Boolean {
+            if (!insertWorks) return false
+            inserted += text
+            return true
+        }
         override fun isAvailable() = available
         override fun readAllText(): FieldRead = when {
             truncated -> FieldRead.TooLong
@@ -52,6 +59,9 @@ class AiAssistControllerTest {
 
     private fun TestScope.controller(editor: AiEditorPort, backend: AiTextBackend) =
         AiAssistController(backend, editor, this)
+
+    private fun TestScope.controller(editor: AiEditorPort, backend: AiTextBackend, copiedLong: String?) =
+        AiAssistController(backend, editor, this, copiedLongText = { copiedLong })
 
     private val friendly = AiAction.Rewrite(Tone.FRIENDLY)
 
@@ -363,5 +373,123 @@ class AiAssistControllerTest {
 
         assertEquals(AiAssistState.Failed(AiFailure.TEXT_CHANGED), c.state.value)
         assertTrue(editor.replaced.isEmpty())
+    }
+
+    @Test
+    fun `summarize prefers the copied text and shows the result without editing`() = runTest {
+        val editor = FakeEditor(text = "my draft")
+        val backend = FakeBackend(ApiResult.Success("Short summary"))
+        val c = controller(editor, backend, copiedLong = "  a long article  ")
+        c.toggle()
+
+        c.summarize()
+        assertEquals(AiAssistState.Loading(AiAction.Summarize), c.state.value)
+        advanceUntilIdle()
+
+        assertEquals(listOf<Pair<AiAction, String>>(AiAction.Summarize to "a long article"), backend.calls)
+        assertEquals(AiAssistState.Result("Short summary"), c.state.value)
+        assertTrue(editor.replaced.isEmpty())
+        assertTrue(editor.inserted.isEmpty())
+        c.dismissMessage()
+        assertEquals(AiAssistState.Ready, c.state.value)
+    }
+
+    @Test
+    fun `summarize falls back to the field when nothing was copied`() = runTest {
+        val backend = FakeBackend(ApiResult.Success("Short summary"))
+        val c = controller(FakeEditor(text = " field text "), backend, copiedLong = null)
+        c.toggle()
+
+        c.summarize()
+        advanceUntilIdle()
+
+        assertEquals(listOf<Pair<AiAction, String>>(AiAction.Summarize to "field text"), backend.calls)
+        assertEquals(AiAssistState.Result("Short summary"), c.state.value)
+    }
+
+    @Test
+    fun `summarize reports an empty field, an unavailable editor and a too long field`() = runTest {
+        val backend = FakeBackend()
+        val empty = controller(FakeEditor(text = "  "), backend, copiedLong = "   ")
+        empty.summarize()
+        advanceUntilIdle()
+        assertEquals(AiAssistState.Failed(AiFailure.EMPTY_TEXT), empty.state.value)
+
+        val unavailable = controller(FakeEditor(available = false), backend, copiedLong = null)
+        unavailable.summarize()
+        advanceUntilIdle()
+        assertEquals(AiAssistState.Failed(AiFailure.UNAVAILABLE), unavailable.state.value)
+
+        val long = controller(FakeEditor().apply { truncated = true }, backend, copiedLong = null)
+        long.summarize()
+        advanceUntilIdle()
+        assertEquals(AiAssistState.Failed(AiFailure.TOO_LONG), long.state.value)
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun `a copied text over 8000 chars fails as too long without calling the backend`() = runTest {
+        val backend = FakeBackend()
+        val c = controller(FakeEditor(), backend, copiedLong = "a".repeat(AiAssistController.SUMMARIZE_MAX_LENGTH + 1))
+
+        c.summarize()
+        advanceUntilIdle()
+
+        assertEquals(AiAssistState.Failed(AiFailure.TOO_LONG), c.state.value)
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun `summarize with a blank result or a backend failure fails`() = runTest {
+        val blank = controller(FakeEditor(), FakeBackend(ApiResult.Success("  ")), copiedLong = "text")
+        blank.summarize()
+        advanceUntilIdle()
+        assertEquals(AiAssistState.Failed(AiFailure.SERVER), blank.state.value)
+
+        val failing = controller(FakeEditor(), FakeBackend(ApiResult.Failure(ApiError.Network(IOException()))), copiedLong = "text")
+        failing.summarize()
+        advanceUntilIdle()
+        assertEquals(AiAssistState.Failed(AiFailure.NETWORK), failing.state.value)
+    }
+
+    @Test
+    fun `summarize is ignored while loading`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val backend = FakeBackend().apply { this.gate = gate }
+        val c = controller(FakeEditor(), backend, copiedLong = "text")
+        c.summarize()
+        c.summarize()
+        advanceUntilIdle()
+        assertEquals(1, backend.calls.size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `insert puts the summary at the cursor and closes the panel`() = runTest {
+        val editor = FakeEditor(text = "draft")
+        val c = controller(editor, FakeBackend(ApiResult.Success("Summary")), copiedLong = "text")
+        c.toggle()
+        c.summarize()
+        advanceUntilIdle()
+
+        c.insertResult()
+
+        assertEquals(listOf("Summary"), editor.inserted)
+        assertTrue(editor.replaced.isEmpty())
+        assertEquals(AiAssistState.Closed, c.state.value)
+    }
+
+    @Test
+    fun `insert that the editor refuses fails as unavailable, and only acts on a result`() = runTest {
+        val editor = FakeEditor().apply { insertWorks = false }
+        val c = controller(editor, FakeBackend(ApiResult.Success("Summary")), copiedLong = "text")
+        c.insertResult()
+        assertEquals(AiAssistState.Closed, c.state.value)
+
+        c.summarize()
+        advanceUntilIdle()
+        c.insertResult()
+        assertEquals(AiAssistState.Failed(AiFailure.UNAVAILABLE), c.state.value)
     }
 }

@@ -193,6 +193,7 @@
     <string name="aichat__ai__tone_menu">Tone ▾</string>
     <string name="aichat__ai__compose">Write with AI</string>
     <string name="aichat__ai__summarize">Summarize</string>
+    <string name="aichat__ai__insert">Insert</string>
     <string name="aichat__ai__ask_ai">Ask AI</string>
     <string name="aichat__ai__rewrite_improve">Improve</string>
     <string name="aichat__ai__rewrite_shorten">Shorter</string>

@@ -40,6 +40,18 @@ class ClipboardConversationProvider(private val context: Context) : Conversation
         return CaptureResult.Captured(CapturedConversation(listOf(ChatMessage(MessageSender.THEM, message))))
     }
 
+    /**
+     * The just-copied text with the same checks as [capture], kept up to [maxLength] chars (summarize allows more than
+     * a chat message). Null when there is no usable clip.
+     */
+    fun copiedText(maxLength: Int): String? =
+        ClipboardReplyPolicy.messageFrom(
+            ClipboardReplyPolicy.pick(florisClip(), systemClip()),
+            System.currentTimeMillis(),
+            currentFieldText(),
+            maxLength,
+        )
+
     private fun florisClip(): ClipSnapshot? = runCatching {
         val clipboardManager by context.clipboardManager()
         clipboardManager.primaryClip?.toSnapshot()
@@ -93,7 +105,7 @@ class ClipboardConversationProvider(private val context: Context) : Conversation
                 EXTRA_IS_SENSITIVE_COMPAT
             }
 
-        /** Enough to compare with any clip we would accept. */
-        private const val FIELD_READ_LIMIT = ClipboardReplyPolicy.MAX_MESSAGE_LENGTH + 1
+        /** Enough to compare with any clip we would accept (summarize accepts the most: 8000 chars + 1). */
+        private const val FIELD_READ_LIMIT = 8001
     }
 }

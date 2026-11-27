@@ -185,6 +185,7 @@
     <string name="aichat__ai__tone_menu">Giọng văn ▾</string>
     <string name="aichat__ai__compose">Viết bằng AI</string>
     <string name="aichat__ai__summarize">Tóm tắt</string>
+    <string name="aichat__ai__insert">Chèn</string>
     <string name="aichat__ai__ask_ai">Hỏi AI</string>
     <string name="aichat__ai__rewrite_improve">Hay hơn</string>
     <string name="aichat__ai__rewrite_shorten">Ngắn gọn</string>

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -137,6 +139,7 @@ fun RowScope.AiSmartbarPanel(controller: AiAssistController) {
             )
             is AiAssistState.Translating -> TranslatePanel(controller, s)
             is AiAssistState.Suggestions -> SuggestionPanel(controller, s.replies, s.stickerTags)
+            is AiAssistState.Result -> ResultPanel(controller, s.text)
             is AiAssistState.Loading -> {
                 CircularProgressIndicator(
                     modifier = Modifier.padding(horizontal = 8.dp).size(18.dp),
@@ -191,6 +194,7 @@ private fun ActionChips(controller: AiAssistController) {
         item { Chip(R.string.aichat__ai__rewrite_menu) { controller.openMenu(AiMenu.REWRITE) } }
         item { Chip(R.string.aichat__ai__tone_menu) { controller.openMenu(AiMenu.TONE) } }
         item { Chip(R.string.aichat__ai__compose) { controller.run(AiAction.Compose) } }
+        item { Chip(R.string.aichat__ai__summarize) { controller.summarize() } }
         items(TranslateChips) { (action, label) ->
             Chip(label) { controller.run(action) }
         }
@@ -270,6 +274,35 @@ private fun RowScope.SuggestionPanel(controller: AiAssistController, replies: Li
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * A summary in the taller smartbar ([AiSmartbarLayout.SUGGESTION_ROWS] rows): one row of chips (back, insert), then
+ * the text in a card that scrolls vertically when it does not fit.
+ */
+@Composable
+private fun RowScope.ResultPanel(controller: AiAssistController, text: String) {
+    val rowHeight = FlorisImeSizing.smartbarHeight
+    val cardAreaHeight = rowHeight * (AiSmartbarLayout.SUGGESTION_ROWS - 1)
+    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Row(modifier = Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
+            Chip(R.string.aichat__ai__back) { controller.dismissMessage() }
+            Chip(R.string.aichat__ai__insert, active = true) { controller.insertResult() }
+        }
+        SnyggBox(
+            elementName = FlorisImeUi.ClipboardFilterChip.elementName,
+            attributes = ChipAttrs,
+            modifier = Modifier.fillMaxWidth().height(cardAreaHeight),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                fontSize = AiSmartbarLayout.TEXT_SIZE_SP.sp,
+                lineHeight = AiSmartbarLayout.LINE_HEIGHT_SP.sp,
+            )
         }
     }
 }

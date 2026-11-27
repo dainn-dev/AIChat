@@ -159,4 +159,11 @@ class ClipboardReplyPolicyTest {
             ClipboardReplyPolicy.mayFallBack(listOf(UnavailableReason.NOT_ENABLED, UnavailableReason.NOTHING_FOUND)),
         )
     }
+
+    @Test
+    fun `messageFrom keeps up to maxLength chars`() {
+        val long = "a".repeat(9000)
+        assertEquals(8001, ClipboardReplyPolicy.messageFrom(clip(text = long), now, "", maxLength = 8001)?.length)
+        assertEquals(100, ClipboardReplyPolicy.messageFrom(clip(text = long), now, "", maxLength = 100)?.length)
+    }
 }

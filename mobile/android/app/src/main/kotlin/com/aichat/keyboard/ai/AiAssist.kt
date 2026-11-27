@@ -17,6 +17,8 @@ import com.aichat.keyboard.core.network.model.KeyboardComposeRequest
 import com.aichat.keyboard.core.network.model.KeyboardProofreadRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
+import com.aichat.keyboard.core.network.model.KeyboardSummarizeRequest
+import com.aichat.keyboard.core.network.model.OutputLang
 import com.aichat.keyboard.core.network.model.Tone
 import com.aichat.keyboard.reply.AccessibilityConversationProvider
 import com.aichat.keyboard.reply.CaptureResult
@@ -31,6 +33,7 @@ import dev.patrickgold.florisboard.ime.editor.EditorInstance
 import dev.patrickgold.florisboard.ime.keyboard.KeyboardManager
 import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.keyboardManager
+import dev.patrickgold.florisboard.subtypeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,12 +59,20 @@ object AiAssist {
     private fun create(appContext: Context): AiAssistController {
         val editorInstance by appContext.editorInstance()
         val keyboardManager by appContext.keyboardManager()
+        val subtypeManager by appContext.subtypeManager()
         val clipboard = ClipboardConversationProvider(appContext)
         return AiAssistController(
             backend = AiChatTextBackend(
                 client = AiChat.client(appContext),
                 // Incognito keyboard (private fields / incognito mode): the backend must not store the chat.
                 isIncognito = { keyboardManager.activeState.isIncognitoMode },
+                keyboardLang = {
+                    when (subtypeManager.activeSubtype.primaryLocale.language) {
+                        "vi" -> OutputLang.VI
+                        "en" -> OutputLang.EN
+                        else -> null
+                    }
+                },
             ),
             editor = ImeAiEditorPort(editorInstance, keyboardManager),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -77,6 +88,8 @@ object AiAssist {
             copiedText = {
                 (clipboard.capture() as? CaptureResult.Captured)?.conversation?.messages?.firstOrNull()?.content
             },
+            // One more than the limit, so a longer clip reaches the controller and fails as too long.
+            copiedLongText = { clipboard.copiedText(AiAssistController.SUMMARIZE_MAX_LENGTH + 1) },
         )
     }
 }
@@ -85,6 +98,8 @@ object AiAssist {
 internal class AiChatTextBackend(
     private val client: AiChatClient,
     private val isIncognito: () -> Boolean,
+    /** The keyboard's language (EN or VI), or null for another one: summaries then follow the text's language. */
+    private val keyboardLang: () -> OutputLang? = { null },
 ) : AiTextBackend {
     override suspend fun reply(conversation: CapturedConversation, tone: Tone): ApiResult<ReplySuggestions> {
         val request = KeyboardReplyRequest(
@@ -116,6 +131,8 @@ internal class AiChatTextBackend(
             AiAction.Compose -> client.compose(KeyboardComposeRequest(instruction = text)).map { it.text }
             is AiAction.Translate ->
                 client.translate(KeyboardTranslateRequest(text = text, targetLang = action.targetLang)).map { it.text }
+            AiAction.Summarize ->
+                client.summarize(KeyboardSummarizeRequest(text = text, lang = keyboardLang())).map { it.text }
             // Replies go through reply(); the controller never routes them here.
             is AiAction.Reply -> error("Reply is not a text transform")
         }
@@ -190,6 +207,13 @@ internal class ImeAiEditorPort(
         } finally {
             ic.endBatchEdit()
         }
+    }
+
+    override fun insertAtCursor(text: String): Boolean {
+        if (!isAvailable()) return false
+        val ic = FlorisImeService.currentInputConnection() ?: return false
+        editorInstance.viInput.finishWord()
+        return ic.commitText(text, 1)
     }
 
     private class Snapshot(val before: String, val selected: String, val after: String) {

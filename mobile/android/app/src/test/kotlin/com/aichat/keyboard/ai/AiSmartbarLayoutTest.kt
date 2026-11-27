@@ -78,4 +78,13 @@ class AiSmartbarLayoutTest {
         assertEquals(2, AiSmartbarLayout.MESSAGE_ROWS)
         assertEquals(1, AiSmartbarLayout.mainRowCount(false, AiAssistState.Failed(AiFailure.QUOTA)))
     }
+
+    @Test
+    fun `result uses the tall bar`() {
+        assertEquals(
+            AiSmartbarLayout.SUGGESTION_ROWS,
+            AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.Result("summary")),
+        )
+        assertEquals(1, AiSmartbarLayout.mainRowCount(suggestionsOnly = false, state = AiAssistState.Result("summary")))
+    }
 }

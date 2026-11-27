@@ -37,6 +37,9 @@ sealed interface AiAction {
     /** Write a new text from the field's content, which is the instruction (e.g. "birthday wish for my boss"). */
     data object Compose : AiAction
 
+    /** Summarize the copied text, else the field; the summary is shown, never written to the field. */
+    data object Summarize : AiAction
+
     /** Suggest replies to the chat behind the field (see [com.aichat.keyboard.reply.ConversationProvider]). */
     data class Reply(val tone: Tone) : AiAction
 }
@@ -92,6 +95,9 @@ sealed interface AiAssistState {
      * still holds [applied].
      */
     data class Done(val original: String, val applied: String) : AiAssistState
+
+    /** [AiAction.Summarize] finished: [text] is shown and only enters the field when the user inserts it. */
+    data class Result(val text: String) : AiAssistState
 
     /** [AiAction.FixGrammar] found nothing to fix; the field was not touched. */
     data object NoIssues : AiAssistState
@@ -183,6 +189,9 @@ interface AiEditorPort {
 
     /** Replaces the whole field; false (and no edit) when it cannot, including a field past the read cap. */
     fun replaceAllText(text: String): Boolean
+
+    /** Inserts [text] at the cursor, leaving the rest of the field alone; false (and no edit) when it cannot. */
+    fun insertAtCursor(text: String): Boolean = false
 }
 
 /** Suggested replies, best first, and the sticker tags that fit the chat (may be empty). */
@@ -208,6 +217,11 @@ class AiAssistController(
     private val capturer: ConversationCapturer = ConversationCapturer(emptyList()),
     /** The message the user just copied, if any is recent and safe to send (see ClipboardReplyPolicy). */
     private val copiedText: suspend () -> String? = { null },
+    /**
+     * A copied text for summarizing, read up to [SUMMARIZE_MAX_LENGTH] + 1 chars so that an over-long clip is
+     * reported as too long rather than silently cut.
+     */
+    private val copiedLongText: suspend () -> String? = { null },
 ) {
     private val _state = MutableStateFlow<AiAssistState>(AiAssistState.Closed)
     val state: StateFlow<AiAssistState> = _state.asStateFlow()
@@ -368,11 +382,50 @@ class AiAssistController(
     /** Back to the chips after a result or an error. */
     fun dismissMessage() {
         val s = _state.value
-        if (s is AiAssistState.Done || s is AiAssistState.NoIssues || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
+        if (s is AiAssistState.Done || s is AiAssistState.Result || s is AiAssistState.NoIssues || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
             s is AiAssistState.Submenu || s == AiAssistState.ChoosingReplyTone
         ) {
             _state.value = AiAssistState.Ready
         }
+    }
+
+    /**
+     * Summarizes the copied text, else the field, and shows the result; the field is never edited. Ignored while
+     * another action runs.
+     */
+    fun summarize() {
+        if (_state.value is AiAssistState.Loading) return
+        _state.value = AiAssistState.Loading(AiAction.Summarize)
+        job = scope.launch {
+            val input = summarizeInput() ?: return@launch
+            _state.value = when (val result = backend.run(AiAction.Summarize, input)) {
+                is ApiResult.Failure -> AiAssistState.Failed(result.error.toFailure())
+                is ApiResult.Success ->
+                    if (result.value.isBlank()) AiAssistState.Failed(AiFailure.SERVER) else AiAssistState.Result(result.value)
+            }
+        }
+    }
+
+    /** The text to summarize, or null after setting [AiAssistState.Failed]. */
+    private suspend fun summarizeInput(): String? {
+        val copied = copiedLongText()?.trim()?.takeIf { it.isNotEmpty() }
+        val input = copied ?: when (val read = readField()) {
+            is FieldRead.Text -> read.text.trim()
+            FieldRead.TooLong -> return failNull(AiFailure.TOO_LONG)
+            FieldRead.Unreadable -> return failNull(AiFailure.UNAVAILABLE)
+        }
+        return when {
+            input.isEmpty() -> failNull(AiFailure.EMPTY_TEXT)
+            input.length > SUMMARIZE_MAX_LENGTH -> failNull(AiFailure.TOO_LONG)
+            else -> input
+        }
+    }
+
+    /** Puts the shown summary at the cursor and closes the panel. */
+    fun insertResult() {
+        val result = _state.value as? AiAssistState.Result ?: return
+        _state.value =
+            if (editor.insertAtCursor(result.text)) AiAssistState.Closed else AiAssistState.Failed(AiFailure.UNAVAILABLE)
     }
 
     /** Opens [menu]'s chips; only from the main chips. */
@@ -544,6 +597,12 @@ class AiAssistController(
         _state.value = AiAssistState.Failed(reason)
     }
 
+    /** [fail], returning null for callers that produce an optional value. */
+    private fun failNull(reason: AiFailure): String? {
+        fail(reason)
+        return null
+    }
+
     private fun ApiError.toFailure(): AiFailure = when (this) {
         is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
         is ApiError.QuotaExceeded -> AiFailure.QUOTA
@@ -554,6 +613,9 @@ class AiAssistController(
     companion object {
         /** `@MaxLength(2000)` on the backend's rewrite and translate DTOs. */
         const val MAX_TEXT_LENGTH = 2000
+
+        /** `@MaxLength(8000)` on the backend's summarize DTO. */
+        const val SUMMARIZE_MAX_LENGTH = 8000
 
         /** Pause in typing before live translation calls the backend (each call counts against the quota). */
         const val TRANSLATE_DEBOUNCE_MS = 700L
