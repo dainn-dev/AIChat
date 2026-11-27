@@ -102,14 +102,15 @@ sealed interface AiAssistState {
     /** [AiAction.FixGrammar] found nothing to fix; the field was not touched. */
     data object NoIssues : AiAssistState
 
-    /** Reply flow: the tone chips (Flirty, Funny, ...) are shown. */
-    data object ChoosingReplyTone : AiAssistState
-
     /**
      * Reply flow: suggested replies; picking one fills the field. [stickerTags]: stickers that fit the chat
-     * (from the backend's `sticker_tags`), shown next to the replies.
+     * (from the backend's `sticker_tags`), shown next to the replies. [tone]: the tone they were asked in.
      */
-    data class Suggestions(val replies: List<String>, val stickerTags: List<StickerTag> = emptyList()) : AiAssistState
+    data class Suggestions(
+        val replies: List<String>,
+        val stickerTags: List<StickerTag> = emptyList(),
+        val tone: Tone? = null,
+    ) : AiAssistState
 
     /**
      * [captureDisabled] is set with [AiFailure.NO_CONVERSATION] when a chat reader is switched off (e.g. the
@@ -230,6 +231,9 @@ class AiAssistController(
 
     /** The running or debounced live translation, separate from [job] so typing never cancels another action. */
     private var translateJob: Job? = null
+
+    /** The last tone replies were requested in, for the one-tap reply chip (this process only). */
+    private var lastReplyTone: Tone? = null
 
     /** The last language picked in live translation, for the next time it opens (this process only). */
     private var lastTranslateLang: String? = null
@@ -383,7 +387,7 @@ class AiAssistController(
     fun dismissMessage() {
         val s = _state.value
         if (s is AiAssistState.Done || s is AiAssistState.Result || s is AiAssistState.NoIssues || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
-            s is AiAssistState.Submenu || s == AiAssistState.ChoosingReplyTone
+            s is AiAssistState.Submenu
         ) {
             _state.value = AiAssistState.Ready
         }
@@ -459,15 +463,14 @@ class AiAssistController(
         }
     }
 
-    /** Opens the reply tone chips. */
-    fun startReply() {
-        if (_state.value !is AiAssistState.Loading) _state.value = AiAssistState.ChoosingReplyTone
-    }
+    /** One tap: asks for replies in the tone used last (friendly the first time). */
+    fun startReply() = requestReplies(lastReplyTone ?: Tone.FRIENDLY)
 
     /** Reads the chat through the providers, then asks the backend for replies in [tone]. */
     fun requestReplies(tone: Tone) {
         if (_state.value is AiAssistState.Loading) return
         if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
+        lastReplyTone = tone
         val action = AiAction.Reply(tone)
         _state.value = AiAssistState.Loading(action, fromSuggestions = _state.value is AiAssistState.Suggestions)
         job = scope.launch {
@@ -479,7 +482,7 @@ class AiAssistController(
                         if (replies.isEmpty()) {
                             AiAssistState.Failed(AiFailure.SERVER)
                         } else {
-                            AiAssistState.Suggestions(replies, result.value.stickerTags)
+                            AiAssistState.Suggestions(replies, result.value.stickerTags, tone)
                         }
                     }
                 }

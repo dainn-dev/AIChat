@@ -68,24 +68,63 @@ class AiReplyFlowTest {
     ) = AiAssistController(backend, editor, this, ConversationCapturer(providers))
 
     @Test
-    fun `reply asks for a tone first`() = runTest {
-        val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))))
+    fun `suggest replies asks in friendly the first time`() = runTest {
+        val backend = FakeBackend()
+        val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))), backend)
         c.toggle()
         c.startReply()
-        assertEquals(AiAssistState.ChoosingReplyTone, c.state.value)
+        assertEquals(AiAssistState.Loading(AiAction.Reply(Tone.FRIENDLY)), c.state.value)
+        advanceUntilIdle()
+        assertEquals(listOf(chat to Tone.FRIENDLY), backend.replyCalls)
+    }
+
+    @Test
+    fun `suggest replies reuses the last picked tone`() = runTest {
+        val backend = FakeBackend()
+        val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))), backend)
+        c.requestReplies(Tone.FLIRTY)
+        advanceUntilIdle()
+        c.dismissMessage()
+
+        c.startReply()
+        advanceUntilIdle()
+
+        assertEquals(listOf(Tone.FLIRTY, Tone.FLIRTY), backend.replyCalls.map { it.second })
+    }
+
+    @Test
+    fun `suggestions carry their tone`() = runTest {
+        val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))))
+        c.requestReplies(Tone.FUNNY)
+        advanceUntilIdle()
+        assertEquals(Tone.FUNNY, (c.state.value as AiAssistState.Suggestions).tone)
+    }
+
+    @Test
+    fun `a request ignored while loading does not change the remembered tone`() = runTest {
+        val backend = FakeBackend()
+        val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))), backend)
+        c.requestReplies(Tone.FLIRTY)
+        c.requestReplies(Tone.FUNNY) // ignored: still loading
+        advanceUntilIdle()
+        c.dismissMessage()
+        c.startReply()
+        advanceUntilIdle()
+        assertEquals(listOf(Tone.FLIRTY, Tone.FLIRTY), backend.replyCalls.map { it.second })
     }
 
     @Test
     fun `choosing a tone captures the chat and shows the suggestions`() = runTest {
         val backend = FakeBackend()
         val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))), backend)
-        c.startReply()
-
         c.requestReplies(Tone.FLIRTY)
         advanceUntilIdle()
 
         assertEquals(listOf(chat to Tone.FLIRTY), backend.replyCalls)
-        assertEquals(AiAssistState.Suggestions(listOf("Rảnh chứ, đi đâu nè?", "Có, còn bạn?")), c.state.value)
+        assertEquals(
+            AiAssistState.Suggestions(listOf("Rảnh chứ, đi đâu nè?", "Có, còn bạn?"), tone = Tone.FLIRTY),
+            c.state.value,
+        )
     }
 
     @Test
@@ -97,7 +136,7 @@ class AiReplyFlowTest {
         c.requestReplies(Tone.FRIENDLY)
         advanceUntilIdle()
 
-        assertEquals(AiAssistState.Suggestions(listOf("Cảm ơn nha"), tags), c.state.value)
+        assertEquals(AiAssistState.Suggestions(listOf("Cảm ơn nha"), tags, Tone.FRIENDLY), c.state.value)
     }
 
     @Test

@@ -132,13 +132,12 @@ fun RowScope.AiSmartbarPanel(controller: AiAssistController) {
         when (val s = state) {
             AiAssistState.Closed -> Unit
             AiAssistState.Ready -> ActionChips(controller)
-            AiAssistState.ChoosingReplyTone -> ToneChips(controller)
             is AiAssistState.Submenu -> SubmenuChips(
                 controller,
                 if (s.menu == AiMenu.TONE) ToneMenuChips else RewriteMenuChips,
             )
             is AiAssistState.Translating -> TranslatePanel(controller, s)
-            is AiAssistState.Suggestions -> SuggestionPanel(controller, s.replies, s.stickerTags)
+            is AiAssistState.Suggestions -> SuggestionPanel(controller, s.replies, s.stickerTags, s.tone)
             is AiAssistState.Result -> ResultPanel(controller, s.text)
             is AiAssistState.Loading -> {
                 CircularProgressIndicator(
@@ -214,26 +213,13 @@ private fun SubmenuChips(controller: AiAssistController, chips: List<Pair<AiActi
     }
 }
 
-@Composable
-private fun ToneChips(controller: AiAssistController) {
-    LazyRow(
-        modifier = Modifier.fillMaxHeight(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
-        items(ReplyTones) { (tone, label) ->
-            Chip(label) { controller.requestReplies(tone) }
-        }
-    }
-}
-
 /**
  * Reply suggestions, shown in the taller smartbar ([AiSmartbarLayout.SUGGESTION_ROWS] rows): one row of chips
  * (back, and the tones to ask again in another tone) with up to three matching stickers at its end, then the
  * replies as multi-line cards side by side.
  */
 @Composable
-private fun RowScope.SuggestionPanel(controller: AiAssistController, replies: List<String>, stickerTags: List<StickerTag>) {
+private fun RowScope.SuggestionPanel(controller: AiAssistController, replies: List<String>, stickerTags: List<StickerTag>, activeTone: Tone?) {
     val rowHeight = FlorisImeSizing.smartbarHeight
     val cardAreaHeight = rowHeight * (AiSmartbarLayout.SUGGESTION_ROWS - 1)
     val maxLines = AiSmartbarLayout.cardMaxLines(cardAreaHeight.value / LocalDensity.current.fontScale)
@@ -243,9 +229,9 @@ private fun RowScope.SuggestionPanel(controller: AiAssistController, replies: Li
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                item { Chip(R.string.aichat__ai__back) { controller.startReply() } }
+                item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
                 items(ReplyTones) { (tone, label) ->
-                    Chip(label) { controller.requestReplies(tone) }
+                    Chip(label, active = tone == activeTone) { controller.requestReplies(tone) }
                 }
             }
             AiReplyStickerSuggestions(tags = stickerTags, height = rowHeight)

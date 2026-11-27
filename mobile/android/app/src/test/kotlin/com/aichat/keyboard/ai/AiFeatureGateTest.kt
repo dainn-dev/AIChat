@@ -37,7 +37,7 @@ class AiFeatureGateTest {
     @Test
     fun `turning ai off closes an open panel`() {
         assertTrue(AiFeatureGate.shouldCloseAssist(enabled = false, state = AiAssistState.Ready))
-        assertTrue(AiFeatureGate.shouldCloseAssist(enabled = false, state = AiAssistState.ChoosingReplyTone))
+        assertTrue(AiFeatureGate.shouldCloseAssist(enabled = false, state = AiAssistState.Suggestions(listOf("a"))))
     }
 
     @Test
