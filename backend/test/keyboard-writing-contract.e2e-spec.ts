@@ -285,7 +285,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
       ['primitive last turn', { messages: ['hi'] }],
       ['empty content', { messages: [turn('user', '')] }],
       ['2001-char content', { messages: [turn('user', 'x'.repeat(2001))] }],
-      ['NUL in content', { messages: [turn('user', 'a b')] }],
+      ['NUL in content', { messages: [turn('user', 'a\u0000b')] }],
       ['unknown lang', { messages: [turn('user')], lang: 'fr' }],
       ['unknown field', { messages: [turn('user')], text: 'x' }],
       ['unknown turn field', { messages: [{ ...turn('user'), name: 'x' }] }],
