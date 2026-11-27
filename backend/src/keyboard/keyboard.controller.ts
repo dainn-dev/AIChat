@@ -16,6 +16,7 @@ import {
   KeyboardTextResponse,
   KeyboardTranslateDto,
 } from './dto/keyboard.dto';
+import { KeyboardProofreadDto } from './dto/keyboard-writing.dto';
 import { KeyboardService } from './keyboard.service';
 
 /**
@@ -45,6 +46,15 @@ export class KeyboardController {
     @Body() dto: KeyboardRewriteDto,
   ): Promise<KeyboardTextResponse> {
     return this.keyboard.rewrite(user, dto);
+  }
+
+  @Post('proofread')
+  @HttpCode(HttpStatus.OK)
+  proofread(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: KeyboardProofreadDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.keyboard.proofread(user, dto);
   }
 
   @Post('translate')

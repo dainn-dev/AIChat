@@ -20,6 +20,7 @@ import { Normalizer } from './normalizer';
 import {
   AnalyzeContext,
   ContextBuilder,
+  ProofreadContext,
   ReplyContext,
   RewriteContext,
   TranslateContext,
@@ -79,6 +80,20 @@ export interface TranslateInput {
   targetLang: string;
   sourceLang?: string;
 }
+
+export interface ProofreadInput {
+  text: string;
+}
+
+/** Request types whose provider output is plain text rather than JSON. */
+export const PLAIN_TEXT_TYPES: ReadonlySet<AiRequestType> = new Set([
+  AiRequestType.Rewrite,
+  AiRequestType.Translate,
+  AiRequestType.Proofread,
+  AiRequestType.Summarize,
+  AiRequestType.Compose,
+  AiRequestType.Chat,
+]);
 
 /**
  * The single unified AI pipeline (DAI-124 §1.2): normalize → memory retrieval
@@ -252,6 +267,24 @@ export class AiPipelineService {
     return text.length > 0 ? text : input.text;
   }
 
+  /** Fix spelling/grammar of `text` (keyboard grammar checker). */
+  async proofread(
+    input: ProofreadInput,
+    ctx: PipelineContext,
+  ): Promise<string> {
+    const proofreadCtx: ProofreadContext = { text: input.text };
+    const prompt = this.contextBuilder.buildProofreadPrompt(proofreadCtx);
+
+    const { result } = await this.complete(
+      prompt,
+      AiRequestType.Proofread,
+      ctx,
+    );
+    const text = result.text.trim();
+    // Degrade to the original text rather than returning empty on drift.
+    return text.length > 0 ? text : input.text;
+  }
+
   /**
    * Calls the provider expecting JSON, with bounded repair retries on
    * unparseable output. Returns the parsed value (possibly `null` after
@@ -296,9 +329,8 @@ export class AiPipelineService {
       const result = await this.provider.complete({
         prompt,
         type,
-        // Reply/analysis expect JSON; rewrite/translate return plain text.
-        expectJson:
-          type !== AiRequestType.Rewrite && type !== AiRequestType.Translate,
+        // Reply/analysis expect JSON; the writing tools return plain text.
+        expectJson: !PLAIN_TEXT_TYPES.has(type),
       });
       await this.requestLog.record({
         userId: ctx.userId,

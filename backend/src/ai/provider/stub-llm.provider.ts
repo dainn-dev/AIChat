@@ -44,6 +44,11 @@ export class StubLlmProvider implements LlmProvider {
       case AiRequestType.Translate:
         // Deterministic stand-in; the real provider returns the translation.
         return `(translated) ${request.prompt.user}`;
+      case AiRequestType.Proofread: {
+        // Stand-in: echo the text between the <text> tags.
+        const inner = /<text>\n([\s\S]*)\n<\/text>/.exec(request.prompt.user);
+        return `(proofread) ${inner ? inner[1] : request.prompt.user}`;
+      }
       case AiRequestType.Rewrite:
         return 'Here is a polished take on that — clear, warm, and easy to read.';
       case AiRequestType.Reply:

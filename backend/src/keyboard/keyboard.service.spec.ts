@@ -30,6 +30,7 @@ function build() {
       .fn()
       .mockResolvedValue({ replies: suggestions, stickerTags: STICKER_TAGS }),
     rewrite: jest.fn().mockResolvedValue('rewritten'),
+    proofread: jest.fn().mockResolvedValue('proofread'),
   };
   const usage = {
     runWithQuota: jest.fn(
@@ -153,5 +154,28 @@ describe('KeyboardService.rewrite (Android Phase 0)', () => {
       { text: 'ok', tone: Tone.Funny, lang: OutputLang.En },
       { source: AiSource.Keyboard, userId: 'user-1' },
     );
+  });
+});
+
+describe('KeyboardService.proofread', () => {
+  it('meters the call and returns the corrected text with usage', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.proofread.mockResolvedValue('hello');
+    const res = await service.proofread(user, { text: 'helo' });
+    expect(pipeline.proofread).toHaveBeenCalledWith(
+      { text: 'helo' },
+      { source: AiSource.Keyboard, userId: 'user-1' },
+    );
+    expect(usage.runWithQuota).toHaveBeenCalled();
+    expect(res).toEqual({ text: 'hello', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.proofread.mockRejectedValue(new BadGatewayException());
+    await expect(service.proofread(user, { text: 'x' })).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
   });
 });

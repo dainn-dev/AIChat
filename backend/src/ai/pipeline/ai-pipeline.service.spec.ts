@@ -12,7 +12,7 @@ import {
   LlmProvider,
 } from '../provider/llm-provider.interface';
 import { Tone } from '../enums/tone.enum';
-import { MessageSender, AiSource } from '../enums/source.enum';
+import { AiRequestType, MessageSender, AiSource } from '../enums/source.enum';
 import { OutputLang } from '../enums/output-lang.enum';
 
 const ctx: PipelineContext = { source: AiSource.App };
@@ -282,6 +282,39 @@ describe('AiPipelineService lang + contact scoping (Android Phase 0)', () => {
     );
     expect(retriever.retrieve).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'u1', contactLabel: 'Linh' }),
+    );
+  });
+});
+
+describe('AiPipelineService.proofread', () => {
+  it('sends proofread as plain text and falls back to the input on empty output', async () => {
+    const okResult: LlmCompletionResult = {
+      text: '   ',
+      provider: 'test',
+      model: 'm',
+      tokensIn: 1,
+      tokensOut: 1,
+    };
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue(okResult),
+    };
+    const { service } = build(provider as unknown as LlmProvider);
+    await expect(service.proofread({ text: 'helo' }, ctx)).resolves.toBe(
+      'helo',
+    );
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Proofread,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('returns the corrected text from the stub provider', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(service.proofread({ text: 'helo' }, ctx)).resolves.toBe(
+      '(proofread) helo',
     );
   });
 });

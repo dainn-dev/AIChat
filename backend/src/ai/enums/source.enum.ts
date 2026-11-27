@@ -20,6 +20,10 @@ export enum AiRequestType {
   Rewrite = 'rewrite',
   Analysis = 'analysis',
   Translate = 'translate',
+  Proofread = 'proofread',
+  Summarize = 'summarize',
+  Compose = 'compose',
+  Chat = 'chat',
 }
 
 /** Who authored a message in a normalized conversation (DAI-124 §1.2 / FR-P2). */

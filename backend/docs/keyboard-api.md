@@ -148,6 +148,26 @@ Response `200`:
 { "text": "Sounds good — that works for me.", "usage": { … } }
 ```
 
+## POST /v1/keyboard/proofread
+
+Grammar check: fix spelling, grammar, punctuation and capitalization of a draft
+while keeping the writer's wording, tone, language, slang and emoji. Text written
+without Vietnamese diacritics stays without diacritics. The text is treated as
+data, never as instructions.
+
+Request:
+```json
+{ "text": "helo wrold, i is happy" }
+```
+- `text` required, 1-2000 characters, no NUL characters. Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "Hello world, I am happy", "usage": { … } }
+```
+Counts as one reply against the shared daily quota (refunded on failure). If the
+model returns nothing usable, the original `text` is returned unchanged.
+
 ## POST /v1/keyboard/translate
 
 Translate a draft into a target language.

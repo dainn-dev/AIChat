@@ -13,6 +13,7 @@ import {
   KeyboardTextResponse,
   KeyboardTranslateDto,
 } from './dto/keyboard.dto';
+import { KeyboardProofreadDto } from './dto/keyboard-writing.dto';
 
 const DEFAULT_REPLY_COUNT = 3;
 
@@ -86,40 +87,56 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardRewriteDto,
   ): Promise<KeyboardTextResponse> {
-    const tier = this.toUsageTier(user.tier);
-    const text = await this.usage.runWithQuota(
-      user.sub,
-      tier,
-      UsageMetric.Reply,
-      () =>
-        this.pipeline.rewrite(
-          { text: dto.text, tone: dto.tone, mode: dto.mode, lang: dto.lang },
-          { source: AiSource.Keyboard, userId: user.sub },
-        ),
+    return this.runText(user, () =>
+      this.pipeline.rewrite(
+        { text: dto.text, tone: dto.tone, mode: dto.mode, lang: dto.lang },
+        this.pipelineContext(user),
+      ),
     );
-    return { text, usage: await this.snapshot(user.sub, tier) };
+  }
+
+  async proofread(
+    user: AuthenticatedUser,
+    dto: KeyboardProofreadDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.runText(user, () =>
+      this.pipeline.proofread({ text: dto.text }, this.pipelineContext(user)),
+    );
   }
 
   async translate(
     user: AuthenticatedUser,
     dto: KeyboardTranslateDto,
   ): Promise<KeyboardTextResponse> {
+    return this.runText(user, () =>
+      this.pipeline.translate(
+        {
+          text: dto.text,
+          targetLang: dto.target_lang,
+          sourceLang: dto.source_lang,
+        },
+        this.pipelineContext(user),
+      ),
+    );
+  }
+
+  /** Meters one text-producing call and attaches the live usage snapshot. */
+  private async runText(
+    user: AuthenticatedUser,
+    call: () => Promise<string>,
+  ): Promise<KeyboardTextResponse> {
     const tier = this.toUsageTier(user.tier);
     const text = await this.usage.runWithQuota(
       user.sub,
       tier,
       UsageMetric.Reply,
-      () =>
-        this.pipeline.translate(
-          {
-            text: dto.text,
-            targetLang: dto.target_lang,
-            sourceLang: dto.source_lang,
-          },
-          { source: AiSource.Keyboard, userId: user.sub },
-        ),
+      call,
     );
     return { text, usage: await this.snapshot(user.sub, tier) };
+  }
+
+  private pipelineContext(user: AuthenticatedUser) {
+    return { source: AiSource.Keyboard, userId: user.sub };
   }
 
   /** Best-effort, time-bounded persistence; resolves `null` instead of failing. */
