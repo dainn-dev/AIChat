@@ -166,4 +166,10 @@ class ClipboardReplyPolicyTest {
         assertEquals(8001, ClipboardReplyPolicy.messageFrom(clip(text = long), now, "", maxLength = 8001)?.length)
         assertEquals(100, ClipboardReplyPolicy.messageFrom(clip(text = long), now, "", maxLength = 100)?.length)
     }
+
+    @Test
+    fun `an uncapped message keeps every char past a whitespace or surrogate boundary`() {
+        val text = "a".repeat(7999) + "\uD83D\uDE00" + " " + "b".repeat(1000)
+        assertEquals(text, ClipboardReplyPolicy.messageFrom(clip(text = text), now, "", maxLength = Int.MAX_VALUE))
+    }
 }

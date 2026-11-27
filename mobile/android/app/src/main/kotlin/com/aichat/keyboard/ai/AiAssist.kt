@@ -88,8 +88,9 @@ object AiAssist {
             copiedText = {
                 (clipboard.capture() as? CaptureResult.Captured)?.conversation?.messages?.firstOrNull()?.content
             },
-            // One more than the limit, so a longer clip reaches the controller and fails as too long.
-            copiedLongText = { clipboard.copiedText(AiAssistController.SUMMARIZE_MAX_LENGTH + 1) },
+            // Uncapped: any cut (even at limit + 1) could be undone by a re-trim or a surrogate-safe cut and let a
+            // truncated clip through; the controller measures the whole text and fails as too long.
+            copiedLongText = { clipboard.copiedText(Int.MAX_VALUE) },
         )
     }
 }

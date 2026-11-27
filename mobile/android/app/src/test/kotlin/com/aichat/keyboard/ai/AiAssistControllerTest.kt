@@ -492,4 +492,43 @@ class AiAssistControllerTest {
         c.insertResult()
         assertEquals(AiAssistState.Failed(AiFailure.UNAVAILABLE), c.state.value)
     }
+
+    @Test
+    fun `a copied text over the limit is too long even with whitespace or an emoji at the boundary`() = runTest {
+        val limit = AiAssistController.SUMMARIZE_MAX_LENGTH
+        listOf(
+            "a".repeat(limit) + " " + "b".repeat(1000),
+            "a".repeat(limit - 1) + "\uD83D\uDE00" + "b".repeat(1000),
+            "a".repeat(limit + 1) + "   ",
+        ).forEach { clip ->
+            val backend = FakeBackend()
+            val c = controller(FakeEditor(), backend, copiedLong = clip)
+            c.summarize()
+            advanceUntilIdle()
+            assertEquals(AiAssistState.Failed(AiFailure.TOO_LONG), c.state.value)
+            assertTrue(backend.calls.isEmpty())
+        }
+    }
+
+    @Test
+    fun `summarize with an unavailable editor never reads the copied text or calls the backend`() = runTest {
+        val backend = FakeBackend()
+        var copiedRead = false
+        val c = AiAssistController(
+            backend,
+            FakeEditor(available = false),
+            this,
+            copiedLongText = {
+                copiedRead = true
+                "copied"
+            },
+        )
+
+        c.summarize()
+        advanceUntilIdle()
+
+        assertEquals(AiAssistState.Failed(AiFailure.UNAVAILABLE), c.state.value)
+        assertTrue(backend.calls.isEmpty())
+        assertTrue(!copiedRead)
+    }
 }

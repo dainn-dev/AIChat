@@ -218,8 +218,8 @@ class AiAssistController(
     /** The message the user just copied, if any is recent and safe to send (see ClipboardReplyPolicy). */
     private val copiedText: suspend () -> String? = { null },
     /**
-     * A copied text for summarizing, read up to [SUMMARIZE_MAX_LENGTH] + 1 chars so that an over-long clip is
-     * reported as too long rather than silently cut.
+     * A copied text for summarizing, trimmed but never cut: the controller decides on its full length, so an
+     * over-long clip is reported as too long and never sent truncated.
      */
     private val copiedLongText: suspend () -> String? = { null },
 ) {
@@ -395,6 +395,8 @@ class AiAssistController(
      */
     fun summarize() {
         if (_state.value is AiAssistState.Loading) return
+        // Before touching the clipboard: a password field or no editor must not lead to any text being sent.
+        if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
         _state.value = AiAssistState.Loading(AiAction.Summarize)
         job = scope.launch {
             val input = summarizeInput() ?: return@launch
