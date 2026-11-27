@@ -156,6 +156,30 @@ describe('Keyboard contract P4-1 (e2e)', () => {
     expect(res.body.usage.replies_used).toBe(usedBefore + 1);
   });
 
+  it('POST /v1/keyboard/chat returns an answer and meters one reply', async () => {
+    const token = await signup();
+    const prior = await http()
+      .post('/v1/keyboard/rewrite')
+      .set(auth(token))
+      .send({ text: 'hi', tone: 'Funny' });
+    const usedBefore = prior.body.usage.replies_used as number;
+
+    const res = await http()
+      .post('/v1/keyboard/chat')
+      .set(auth(token))
+      .send({
+        messages: [
+          { role: 'user', content: 'first' },
+          { role: 'assistant', content: 'ok' },
+          { role: 'user', content: 'what is 2+2?' },
+        ],
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.text).toBe('(assistant) what is 2+2?');
+    expect(res.body.usage.replies_used).toBe(usedBefore + 1);
+  });
+
   it('shares one per-user counter across reply/rewrite/translate', async () => {
     const token = await signup();
     await http()

@@ -14,6 +14,7 @@ import {
 import { Tone } from '../enums/tone.enum';
 import { AiRequestType, MessageSender, AiSource } from '../enums/source.enum';
 import { OutputLang } from '../enums/output-lang.enum';
+import { ChatRole } from '../enums/chat-role.enum';
 
 const ctx: PipelineContext = { source: AiSource.App };
 
@@ -407,5 +408,69 @@ describe('AiPipelineService.compose', () => {
     await expect(service.compose({ instruction: 'say hi' }, ctx)).resolves.toBe(
       '(composed) say hi',
     );
+  });
+});
+
+describe('AiPipelineService.chat', () => {
+  const turns = [{ role: ChatRole.User, content: 'hi' }];
+
+  it('falls back per language on empty output', async () => {
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: '  ',
+        provider: 'test',
+        model: 'm',
+        tokensIn: 1,
+        tokensOut: 1,
+      } as LlmCompletionResult),
+    };
+    const { service } = build(provider as unknown as LlmProvider);
+    await expect(service.chat({ turns }, ctx)).resolves.toBe(
+      "Sorry, I couldn't answer that. Please try again.",
+    );
+    await expect(
+      service.chat({ turns, lang: OutputLang.Vi }, ctx),
+    ).resolves.toBe('Xin lỗi, mình chưa trả lời được. Bạn thử lại nhé.');
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Chat,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('returns the stub answer to the last user turn', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(
+      service.chat(
+        {
+          turns: [
+            { role: ChatRole.User, content: 'first' },
+            { role: ChatRole.Assistant, content: 'ok' },
+            { role: ChatRole.User, content: 'second' },
+          ],
+        },
+        ctx,
+      ),
+    ).resolves.toBe('(assistant) second');
+  });
+
+  it('never retrieves memories for chat', async () => {
+    const retriever = { retrieve: jest.fn().mockResolvedValue([]) };
+    const config = {
+      getOrThrow: () => ({ maxRepairRetries: 0 }),
+    } as unknown as ConfigService;
+    const service = new AiPipelineService(
+      new StubLlmProvider(),
+      retriever,
+      new Normalizer(),
+      new ContextBuilder(),
+      new OutputValidator(),
+      { record: jest.fn() } as unknown as AiRequestLogger,
+      config,
+    );
+    await service.chat({ turns }, { source: AiSource.Keyboard, userId: 'u1' });
+    expect(retriever.retrieve).not.toHaveBeenCalled();
   });
 });

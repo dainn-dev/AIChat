@@ -3,6 +3,7 @@ import { LlmPrompt } from '../provider/llm-provider.interface';
 import { RetrievedMemory } from '../memory/memory-retriever.interface';
 import { NormalizedMessage } from './normalizer';
 import { Tone } from '../enums/tone.enum';
+import { ChatRole } from '../enums/chat-role.enum';
 import { RewriteMode } from '../enums/rewrite-mode.enum';
 import { OUTPUT_LANG_NAMES, OutputLang } from '../enums/output-lang.enum';
 import { MAX_STICKER_TAGS, STICKER_TAGS } from '../enums/sticker-tag';
@@ -80,6 +81,21 @@ export interface ComposeContext {
   instruction: string;
   tone?: Tone;
   /** Explicit output language; omitted -> language of the instruction. */
+  lang?: OutputLang;
+}
+
+/** Total `content` characters of chat history sent to the model. */
+export const CHAT_MAX_CONTEXT_CHARS = 12000;
+
+export interface ChatTurn {
+  role: ChatRole;
+  content: string;
+}
+
+export interface ChatContext {
+  /** Oldest first; the last turn is the user's question. */
+  turns: ChatTurn[];
+  /** Explicit answer language; omitted -> language of the last user message. */
   lang?: OutputLang;
 }
 
@@ -218,6 +234,38 @@ export class ContextBuilder {
     parts.push('Respond with ONLY the text.');
     // The instruction is the user's own request, so it is not delimited.
     return { system: parts.join(' '), user: ctx.instruction };
+  }
+
+  buildChatPrompt(ctx: ChatContext): LlmPrompt {
+    const system = [
+      "You are AIChat Assistant, a helpful assistant inside the user's phone keyboard. Answer the last user message helpfully and concisely (under 120 words unless asked for more), in plain text that fits a chat bubble: no markdown headings or tables. If asked to write a message, give only the message text.",
+      ctx.lang
+        ? `Answer in ${OUTPUT_LANG_NAMES[ctx.lang]}.`
+        : 'Answer in the language of the last user message.',
+    ].join(' ');
+
+    // Newest first; the last turn is always kept, then stop at the first overflow.
+    const kept: ChatTurn[] = [];
+    let used = 0;
+    for (let i = ctx.turns.length - 1; i >= 0; i--) {
+      const turn = ctx.turns[i];
+      if (
+        kept.length > 0 &&
+        used + turn.content.length > CHAT_MAX_CONTEXT_CHARS
+      ) {
+        break;
+      }
+      kept.push(turn);
+      used += turn.content.length;
+    }
+    const user = kept
+      .reverse()
+      .map(
+        (t) =>
+          `${t.role === ChatRole.User ? 'User' : 'Assistant'}: ${t.content}`,
+      )
+      .join('\n');
+    return { system, user };
   }
 
   /**

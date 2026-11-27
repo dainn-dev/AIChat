@@ -1,11 +1,19 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsEnum,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
   MinLength,
+  ValidateNested,
+  ValidationOptions,
+  registerDecorator,
 } from 'class-validator';
+import { ChatRole } from '../../ai/enums/chat-role.enum';
 import { Tone } from '../../ai/enums/tone.enum';
 import { OutputLang } from '../../ai/enums/output-lang.enum';
 import { NO_NUL_PATTERN } from '../../common/text-sanitize';
@@ -58,6 +66,69 @@ export class KeyboardComposeDto {
   tone?: Tone;
 
   /** Explicit output language; omitted -> language of the instruction. */
+  @IsOptional()
+  @IsEnum(OutputLang)
+  lang?: OutputLang;
+}
+
+/** Upper bound on one chat turn, and on the number of turns per request. */
+export const CHAT_TURN_MAX_LENGTH = 2000;
+export const CHAT_MAX_TURNS = 12;
+
+/**
+ * The last element of the array must be an object whose role is `user`.
+ * Never throws: anything else (not an array, empty, non-object last element)
+ * simply fails validation.
+ */
+export function LastTurnFromUser(options?: ValidationOptions) {
+  return (target: object, propertyName: string): void => {
+    registerDecorator({
+      name: 'lastTurnFromUser',
+      target: target.constructor,
+      propertyName,
+      options: {
+        message: 'the last message must be from the user',
+        ...options,
+      },
+      validator: {
+        validate(value: unknown): boolean {
+          if (!Array.isArray(value) || value.length === 0) return false;
+          const last: unknown = value[value.length - 1];
+          return (
+            typeof last === 'object' &&
+            last !== null &&
+            (last as { role?: unknown }).role === ChatRole.User
+          );
+        },
+      },
+    });
+  };
+}
+
+export class ChatTurnDto {
+  @IsEnum(ChatRole)
+  role!: ChatRole;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(CHAT_TURN_MAX_LENGTH)
+  @Matches(NO_NUL_PATTERN, {
+    message: 'content must not contain NUL characters',
+  })
+  content!: string;
+}
+
+/** `POST /v1/keyboard/chat` - stateless assistant chat; the client sends the history. */
+export class KeyboardChatDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(CHAT_MAX_TURNS)
+  @ValidateNested({ each: true })
+  @Type(() => ChatTurnDto)
+  @LastTurnFromUser()
+  messages!: ChatTurnDto[];
+
+  /** Explicit answer language; omitted -> language of the last user message. */
   @IsOptional()
   @IsEnum(OutputLang)
   lang?: OutputLang;

@@ -14,6 +14,7 @@ import {
   KeyboardTranslateDto,
 } from './dto/keyboard.dto';
 import {
+  KeyboardChatDto,
   KeyboardComposeDto,
   KeyboardProofreadDto,
   KeyboardSummarizeDto,
@@ -127,6 +128,18 @@ export class KeyboardService {
     return this.runText(user, () =>
       this.pipeline.compose(
         { instruction: dto.instruction, tone: dto.tone, lang: dto.lang },
+        this.pipelineContext(user),
+      ),
+    );
+  }
+
+  async chat(
+    user: AuthenticatedUser,
+    dto: KeyboardChatDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.runText(user, () =>
+      this.pipeline.chat(
+        { turns: dto.messages, lang: dto.lang },
         this.pipelineContext(user),
       ),
     );

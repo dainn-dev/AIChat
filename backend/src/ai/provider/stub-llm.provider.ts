@@ -58,6 +58,12 @@ export class StubLlmProvider implements LlmProvider {
       case AiRequestType.Compose:
         // Stand-in: the instruction is the user prompt, undelimited.
         return `(composed) ${request.prompt.user}`;
+      case AiRequestType.Chat: {
+        // Stand-in: answer with the content of the last `User: ` line.
+        const lines = request.prompt.user.split('\n');
+        const last = [...lines].reverse().find((l) => l.startsWith('User: '));
+        return `(assistant) ${last ? last.slice('User: '.length) : ''}`;
+      }
       case AiRequestType.Rewrite:
         return 'Here is a polished take on that — clear, warm, and easy to read.';
       case AiRequestType.Reply:

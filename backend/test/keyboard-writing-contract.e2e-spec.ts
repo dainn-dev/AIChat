@@ -21,6 +21,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
     proofread: jest.fn(),
     summarize: jest.fn(),
     compose: jest.fn(),
+    chat: jest.fn(),
   };
 
   const http = () => request(app.getHttpServer());
@@ -67,6 +68,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
     keyboard.proofread.mockResolvedValue({ text: 'hello', usage: {} });
     keyboard.summarize.mockResolvedValue({ text: '- hi', usage: {} });
     keyboard.compose.mockResolvedValue({ text: 'composed', usage: {} });
+    keyboard.chat.mockResolvedValue({ text: 'answer', usage: {} });
   });
 
   describe('POST /v1/keyboard/proofread', () => {
@@ -233,6 +235,69 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
       await http()
         .post('/v1/keyboard/compose')
         .send({ instruction: 'a' })
+        .expect(401);
+    });
+  });
+
+  describe('POST /v1/keyboard/chat', () => {
+    const turn = (role: string, content = 'hi') => ({ role, content });
+    const post = (body: unknown) =>
+      http()
+        .post('/v1/keyboard/chat')
+        .set(auth)
+        .send(body as object);
+
+    it('passes messages and lang to the service', async () => {
+      const messages = [
+        turn('user', 'q1'),
+        turn('assistant', 'a1'),
+        turn('user', 'q2'),
+      ];
+      const res = await post({ messages, lang: 'vi' }).expect(200);
+      expect(res.body.text).toBe('answer');
+      const [user, dto] = keyboard.chat.mock.calls[0];
+      expect(user.sub).toBe('user-1');
+      expect(dto).toEqual({ messages, lang: 'vi' });
+    });
+
+    it('accepts 12 turns and 2000-char content', async () => {
+      const twelve = Array.from({ length: 12 }, (_, i) =>
+        turn(i % 2 === 0 ? 'user' : 'assistant'),
+      );
+      // 12 turns alternating starting with user ends on assistant: fix last.
+      twelve[11] = turn('user', 'x'.repeat(2000));
+      await post({ messages: twelve }).expect(200);
+    });
+
+    it('rejects 13 turns, a system role and a last turn from the assistant', async () => {
+      const thirteen = Array.from({ length: 13 }, () => turn('user'));
+      await post({ messages: thirteen }).expect(400);
+      await post({ messages: [turn('system'), turn('user')] }).expect(400);
+      await post({ messages: [turn('user'), turn('assistant')] }).expect(400);
+      expect(keyboard.chat).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['missing messages', {}],
+      ['messages not an array', { messages: 'hi' }],
+      ['empty messages', { messages: [] }],
+      ['null last turn', { messages: [null] }],
+      ['primitive last turn', { messages: ['hi'] }],
+      ['empty content', { messages: [turn('user', '')] }],
+      ['2001-char content', { messages: [turn('user', 'x'.repeat(2001))] }],
+      ['NUL in content', { messages: [turn('user', 'a b')] }],
+      ['unknown lang', { messages: [turn('user')], lang: 'fr' }],
+      ['unknown field', { messages: [turn('user')], text: 'x' }],
+      ['unknown turn field', { messages: [{ ...turn('user'), name: 'x' }] }],
+    ])('rejects %s', async (_label, body) => {
+      await post(body).expect(400);
+      expect(keyboard.chat).not.toHaveBeenCalled();
+    });
+
+    it('requires auth', async () => {
+      await http()
+        .post('/v1/keyboard/chat')
+        .send({ messages: [turn('user')] })
         .expect(401);
     });
   });

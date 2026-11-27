@@ -213,6 +213,38 @@ Response `200`:
 Counts as one reply against the shared daily quota (refunded on failure). If the
 model returns nothing usable, the `instruction` itself is returned unchanged.
 
+## POST /v1/keyboard/chat
+
+Assistant chat inside the keyboard. Stateless: the client sends the recent
+history on every call; nothing is stored and no memories are read or written.
+
+Request:
+```json
+{
+  "messages": [
+    { "role": "user", "content": "what is a polite way to decline an invite?" },
+    { "role": "assistant", "content": "Thank them, say you can't make it, and wish them well." },
+    { "role": "user", "content": "write it for me" }
+  ],
+  "lang": "en"
+}
+```
+- `messages` required, 1-12 turns, oldest first. The last turn must have role `user` (`400` otherwise, no quota spent).
+- Each turn: `role` is `user` | `assistant`; `content` is 1-2000 characters, no NUL characters.
+- Only the newest turns whose total content fits 12000 characters are sent to the model; the last turn is always kept.
+- `lang` optional, `en` | `vi`. Omitted: answered in the language of the last user message.
+- Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "Thanks so much for the invite! I can't make it this time, but I hope it goes great.", "usage": { … } }
+```
+Plain text that fits a chat bubble (no markdown headings or tables, about 120
+words unless asked for more). Counts as one reply against the shared daily
+quota (refunded on failure). If the model returns nothing usable, a fixed
+apology is returned (`Sorry, I couldn't answer that. Please try again.` or, for
+`lang: "vi"`, `Xin lỗi, mình chưa trả lời được. Bạn thử lại nhé.`).
+
 ## POST /v1/keyboard/translate
 
 Translate a draft into a target language.

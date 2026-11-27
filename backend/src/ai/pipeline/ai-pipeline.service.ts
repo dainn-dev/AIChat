@@ -19,6 +19,7 @@ import {
 import { Normalizer } from './normalizer';
 import {
   AnalyzeContext,
+  ChatContext,
   ComposeContext,
   ContextBuilder,
   ProofreadContext,
@@ -97,6 +98,17 @@ export interface ComposeInput {
   tone?: Tone;
   lang?: OutputLang;
 }
+
+export interface ChatInput {
+  turns: ChatContext['turns'];
+  lang?: OutputLang;
+}
+
+/** Answer used when the model returns nothing, keyed by output language. */
+export const CHAT_FALLBACK: Record<OutputLang, string> = {
+  [OutputLang.En]: "Sorry, I couldn't answer that. Please try again.",
+  [OutputLang.Vi]: 'Xin lỗi, mình chưa trả lời được. Bạn thử lại nhé.',
+};
 
 /** Characters of the input returned (plus an ellipsis) when the summary is empty. */
 export const SUMMARY_FALLBACK_CHARS = 280;
@@ -344,6 +356,17 @@ export class AiPipelineService {
     const text = result.text.trim();
     // Degrade to the instruction itself rather than returning empty.
     return text.length > 0 ? text : input.instruction;
+  }
+
+  /** Stateless assistant chat. No memory retrieval, nothing persisted. */
+  async chat(input: ChatInput, ctx: PipelineContext): Promise<string> {
+    const prompt = this.contextBuilder.buildChatPrompt({
+      turns: input.turns,
+      lang: input.lang,
+    });
+    const { result } = await this.complete(prompt, AiRequestType.Chat, ctx);
+    const text = result.text.trim();
+    return text.length > 0 ? text : CHAT_FALLBACK[input.lang ?? OutputLang.En];
   }
 
   /**

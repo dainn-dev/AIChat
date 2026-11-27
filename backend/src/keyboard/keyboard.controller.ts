@@ -17,6 +17,7 @@ import {
   KeyboardTranslateDto,
 } from './dto/keyboard.dto';
 import {
+  KeyboardChatDto,
   KeyboardComposeDto,
   KeyboardProofreadDto,
   KeyboardSummarizeDto,
@@ -77,6 +78,15 @@ export class KeyboardController {
     @Body() dto: KeyboardComposeDto,
   ): Promise<KeyboardTextResponse> {
     return this.keyboard.compose(user, dto);
+  }
+
+  @Post('chat')
+  @HttpCode(HttpStatus.OK)
+  chat(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: KeyboardChatDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.keyboard.chat(user, dto);
   }
 
   @Post('translate')

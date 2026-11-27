@@ -1,8 +1,14 @@
-import { ContextBuilder, ReplyContext, TONE_HINTS } from './context-builder';
+import {
+  CHAT_MAX_CONTEXT_CHARS,
+  ContextBuilder,
+  ReplyContext,
+  TONE_HINTS,
+} from './context-builder';
 import { Tone } from '../enums/tone.enum';
 import { MessageSender } from '../enums/source.enum';
 import { OutputLang } from '../enums/output-lang.enum';
 import { RewriteMode } from '../enums/rewrite-mode.enum';
+import { ChatRole } from '../enums/chat-role.enum';
 
 /**
  * Output-language instruction (Android Phase 0): the keyboard's EN/VI toggle
@@ -244,5 +250,67 @@ describe('ContextBuilder compose prompt', () => {
   it('omits the tone sentence when no tone is given', () => {
     const p = builder.buildComposePrompt({ instruction: 'x' });
     expect(p.system).not.toContain('tone');
+  });
+});
+
+describe('ContextBuilder chat prompt', () => {
+  const builder = new ContextBuilder();
+
+  it('chat prompt drops the oldest turns past the char budget but keeps the last question', () => {
+    const big = 'x'.repeat(7000);
+    const p = builder.buildChatPrompt({
+      turns: [
+        { role: ChatRole.User, content: big },
+        { role: ChatRole.Assistant, content: big },
+        { role: ChatRole.User, content: 'and now?' },
+      ],
+    });
+    expect(p.user).not.toContain(`User: ${big}`);
+    expect(p.user).toContain(`Assistant: ${big}`);
+    expect(p.user.endsWith('User: and now?')).toBe(true);
+  });
+
+  it('renders turns oldest to newest, one per line', () => {
+    const p = builder.buildChatPrompt({
+      turns: [
+        { role: ChatRole.User, content: 'hi' },
+        { role: ChatRole.Assistant, content: 'hello' },
+        { role: ChatRole.User, content: 'bye' },
+      ],
+    });
+    expect(p.user).toBe('User: hi\nAssistant: hello\nUser: bye');
+  });
+
+  it('always keeps the last turn even when it alone exceeds the budget', () => {
+    const huge = 'y'.repeat(CHAT_MAX_CONTEXT_CHARS + 1);
+    const p = builder.buildChatPrompt({
+      turns: [
+        { role: ChatRole.User, content: 'older' },
+        { role: ChatRole.User, content: huge },
+      ],
+    });
+    expect(p.user).toBe(`User: ${huge}`);
+  });
+
+  it('stops at the first overflowing turn instead of skipping it', () => {
+    const p = builder.buildChatPrompt({
+      turns: [
+        { role: ChatRole.User, content: 'tiny' },
+        { role: ChatRole.Assistant, content: 'z'.repeat(9000) },
+        { role: ChatRole.User, content: 'w'.repeat(5000) },
+      ],
+    });
+    expect(p.user).toBe(`User: ${'w'.repeat(5000)}`);
+  });
+
+  it('system prompt pins the persona and the language', () => {
+    const turns = [{ role: ChatRole.User, content: 'hi' }];
+    const auto = builder.buildChatPrompt({ turns });
+    expect(auto.system).toContain('You are AIChat Assistant');
+    expect(auto.system).toContain(
+      'Answer in the language of the last user message.',
+    );
+    const vi = builder.buildChatPrompt({ turns, lang: OutputLang.Vi });
+    expect(vi.system).toContain('Answer in Vietnamese (tiếng Việt).');
   });
 });

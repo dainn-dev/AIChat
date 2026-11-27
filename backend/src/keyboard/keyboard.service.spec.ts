@@ -3,6 +3,7 @@ import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiSource, MessageSender } from '../ai/enums/source.enum';
 import { OutputLang } from '../ai/enums/output-lang.enum';
 import { Tone } from '../ai/enums/tone.enum';
+import { ChatRole } from '../ai/enums/chat-role.enum';
 import { Tier } from '../common/tiers';
 import { ConversationsService } from '../conversations/conversations.service';
 import { UsageService } from '../usage/usage.service';
@@ -33,6 +34,7 @@ function build() {
     proofread: jest.fn().mockResolvedValue('proofread'),
     summarize: jest.fn().mockResolvedValue('summarize'),
     compose: jest.fn().mockResolvedValue('compose'),
+    chat: jest.fn().mockResolvedValue('chat'),
   };
   const usage = {
     runWithQuota: jest.fn(
@@ -231,6 +233,32 @@ describe('KeyboardService.compose', () => {
     await expect(
       service.compose(user, { instruction: 'x' }),
     ).rejects.toBeInstanceOf(BadGatewayException);
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('KeyboardService.chat', () => {
+  const messages = [{ role: ChatRole.User, content: 'hi' }];
+
+  it('meters the call, returns text with usage and persists nothing', async () => {
+    const { service, pipeline, usage, conversations } = build();
+    pipeline.chat.mockResolvedValue('Hello!');
+    const res = await service.chat(user, { messages, lang: OutputLang.En });
+    expect(pipeline.chat).toHaveBeenCalledWith(
+      { turns: messages, lang: OutputLang.En },
+      { source: AiSource.Keyboard, userId: 'user-1' },
+    );
+    expect(usage.runWithQuota).toHaveBeenCalled();
+    expect(conversations.persistKeyboardCapture).not.toHaveBeenCalled();
+    expect(res).toEqual({ text: 'Hello!', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.chat.mockRejectedValue(new BadGatewayException());
+    await expect(service.chat(user, { messages })).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
     expect(usage.getUsageSummary).not.toHaveBeenCalled();
   });
 });
