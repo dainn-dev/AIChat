@@ -17,7 +17,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
   let app: INestApplication;
   let auth: { Authorization: string };
 
-  const keyboard = { proofread: jest.fn() };
+  const keyboard = { proofread: jest.fn(), summarize: jest.fn() };
 
   const http = () => request(app.getHttpServer());
 
@@ -61,6 +61,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     keyboard.proofread.mockResolvedValue({ text: 'hello', usage: {} });
+    keyboard.summarize.mockResolvedValue({ text: '- hi', usage: {} });
   });
 
   describe('POST /v1/keyboard/proofread', () => {
@@ -105,6 +106,59 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
     it('requires auth', async () => {
       await http()
         .post('/v1/keyboard/proofread')
+        .send({ text: 'a' })
+        .expect(401);
+    });
+  });
+
+  describe('POST /v1/keyboard/summarize', () => {
+    it('passes text and lang to the service (8000 chars is accepted)', async () => {
+      const text = 'x'.repeat(8000);
+      const res = await http()
+        .post('/v1/keyboard/summarize')
+        .set(auth)
+        .send({ text, lang: 'vi' })
+        .expect(200);
+      expect(res.body.text).toBe('- hi');
+      const [user, dto] = keyboard.summarize.mock.calls[0];
+      expect(user.sub).toBe('user-1');
+      expect(dto).toEqual({ text, lang: 'vi' });
+    });
+
+    it('rejects over-long text, an unknown lang and unknown fields', async () => {
+      await http()
+        .post('/v1/keyboard/summarize')
+        .set(auth)
+        .send({ text: 'x'.repeat(8001) })
+        .expect(400);
+      await http()
+        .post('/v1/keyboard/summarize')
+        .set(auth)
+        .send({ text: 'a', lang: 'fr' })
+        .expect(400);
+      await http()
+        .post('/v1/keyboard/summarize')
+        .set(auth)
+        .send({ text: 'a', tone: 'Formal' })
+        .expect(400);
+      expect(keyboard.summarize).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['empty text', { text: '' }],
+      ['missing text', {}],
+      ['NUL in text', { text: 'a\u0000b' }],
+    ])('rejects %s', async (_label, body) => {
+      await http()
+        .post('/v1/keyboard/summarize')
+        .set(auth)
+        .send(body)
+        .expect(400);
+    });
+
+    it('requires auth', async () => {
+      await http()
+        .post('/v1/keyboard/summarize')
         .send({ text: 'a' })
         .expect(401);
     });

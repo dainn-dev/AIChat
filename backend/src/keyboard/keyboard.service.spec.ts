@@ -31,6 +31,7 @@ function build() {
       .mockResolvedValue({ replies: suggestions, stickerTags: STICKER_TAGS }),
     rewrite: jest.fn().mockResolvedValue('rewritten'),
     proofread: jest.fn().mockResolvedValue('proofread'),
+    summarize: jest.fn().mockResolvedValue('summarize'),
   };
   const usage = {
     runWithQuota: jest.fn(
@@ -174,6 +175,32 @@ describe('KeyboardService.proofread', () => {
     const { service, pipeline, usage } = build();
     pipeline.proofread.mockRejectedValue(new BadGatewayException());
     await expect(service.proofread(user, { text: 'x' })).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('KeyboardService.summarize', () => {
+  it('meters the call and returns the summary with usage', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.summarize.mockResolvedValue('- point');
+    const res = await service.summarize(user, {
+      text: 'long',
+      lang: OutputLang.Vi,
+    });
+    expect(pipeline.summarize).toHaveBeenCalledWith(
+      { text: 'long', lang: OutputLang.Vi },
+      { source: AiSource.Keyboard, userId: 'user-1' },
+    );
+    expect(usage.runWithQuota).toHaveBeenCalled();
+    expect(res).toEqual({ text: '- point', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.summarize.mockRejectedValue(new BadGatewayException());
+    await expect(service.summarize(user, { text: 'x' })).rejects.toBeInstanceOf(
       BadGatewayException,
     );
     expect(usage.getUsageSummary).not.toHaveBeenCalled();

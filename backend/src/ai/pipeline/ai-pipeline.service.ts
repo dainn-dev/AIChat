@@ -21,6 +21,7 @@ import {
   AnalyzeContext,
   ContextBuilder,
   ProofreadContext,
+  SummarizeContext,
   ReplyContext,
   RewriteContext,
   TranslateContext,
@@ -83,6 +84,23 @@ export interface TranslateInput {
 
 export interface ProofreadInput {
   text: string;
+}
+
+export interface SummarizeInput {
+  text: string;
+  lang?: OutputLang;
+}
+
+/** Characters of the input returned (plus an ellipsis) when the summary is empty. */
+export const SUMMARY_FALLBACK_CHARS = 280;
+
+/** First `SUMMARY_FALLBACK_CHARS` chars of `text`, never splitting a surrogate pair. */
+function summaryFallback(text: string): string {
+  if (text.length <= SUMMARY_FALLBACK_CHARS) return text;
+  let end = SUMMARY_FALLBACK_CHARS;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return `${text.slice(0, end)}…`;
 }
 
 /** Request types whose provider output is plain text rather than JSON. */
@@ -283,6 +301,27 @@ export class AiPipelineService {
     const text = result.text.trim();
     // Degrade to the original text rather than returning empty on drift.
     return text.length > 0 ? text : input.text;
+  }
+
+  /** Condense `text` into a few bullets (keyboard summarizer). */
+  async summarize(
+    input: SummarizeInput,
+    ctx: PipelineContext,
+  ): Promise<string> {
+    const summarizeCtx: SummarizeContext = {
+      text: input.text,
+      lang: input.lang,
+    };
+    const prompt = this.contextBuilder.buildSummarizePrompt(summarizeCtx);
+
+    const { result } = await this.complete(
+      prompt,
+      AiRequestType.Summarize,
+      ctx,
+    );
+    const text = result.text.trim();
+    // Degrade to the start of the original text rather than returning empty.
+    return text.length > 0 ? text : summaryFallback(input.text);
   }
 
   /**

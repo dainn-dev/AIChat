@@ -49,6 +49,11 @@ export class StubLlmProvider implements LlmProvider {
         const inner = /<text>\n([\s\S]*)\n<\/text>/.exec(request.prompt.user);
         return `(proofread) ${inner ? inner[1] : request.prompt.user}`;
       }
+      case AiRequestType.Summarize: {
+        const inner = /<text>\n([\s\S]*)\n<\/text>/.exec(request.prompt.user);
+        const body = inner ? inner[1] : request.prompt.user;
+        return `- (summary) ${body.slice(0, 60)}`;
+      }
       case AiRequestType.Rewrite:
         return 'Here is a polished take on that — clear, warm, and easy to read.';
       case AiRequestType.Reply:

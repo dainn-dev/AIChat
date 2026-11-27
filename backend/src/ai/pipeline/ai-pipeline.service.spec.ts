@@ -318,3 +318,58 @@ describe('AiPipelineService.proofread', () => {
     );
   });
 });
+
+describe('AiPipelineService.summarize', () => {
+  const emptyProvider = () => {
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: '',
+        provider: 'test',
+        model: 'm',
+        tokensIn: 1,
+        tokensOut: 1,
+      } as LlmCompletionResult),
+    };
+    return { provider, ...build(provider as unknown as LlmProvider) };
+  };
+
+  it('falls back to the first 280 chars plus an ellipsis on empty output', async () => {
+    const { provider, service } = emptyProvider();
+    const text = 'a'.repeat(1000);
+    await expect(service.summarize({ text }, ctx)).resolves.toBe(
+      'a'.repeat(280) + '…',
+    );
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Summarize,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('falls back to a short text unchanged, without an ellipsis', async () => {
+    const { service } = emptyProvider();
+    await expect(service.summarize({ text: 'short' }, ctx)).resolves.toBe(
+      'short',
+    );
+    const exact = 'b'.repeat(280);
+    await expect(service.summarize({ text: exact }, ctx)).resolves.toBe(exact);
+  });
+
+  it('does not split a surrogate pair when cutting the fallback', async () => {
+    const { service } = emptyProvider();
+    // The emoji occupies UTF-16 indexes 279-280, so a cut at 280 would orphan it.
+    const text = 'a'.repeat(279) + '😀' + 'tail';
+    await expect(service.summarize({ text }, ctx)).resolves.toBe(
+      'a'.repeat(279) + '…',
+    );
+  });
+
+  it('returns the stub summary', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(service.summarize({ text: 'hello there' }, ctx)).resolves.toBe(
+      '- (summary) hello there',
+    );
+  });
+});

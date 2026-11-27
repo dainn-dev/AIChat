@@ -13,7 +13,10 @@ import {
   KeyboardTextResponse,
   KeyboardTranslateDto,
 } from './dto/keyboard.dto';
-import { KeyboardProofreadDto } from './dto/keyboard-writing.dto';
+import {
+  KeyboardProofreadDto,
+  KeyboardSummarizeDto,
+} from './dto/keyboard-writing.dto';
 
 const DEFAULT_REPLY_COUNT = 3;
 
@@ -101,6 +104,18 @@ export class KeyboardService {
   ): Promise<KeyboardTextResponse> {
     return this.runText(user, () =>
       this.pipeline.proofread({ text: dto.text }, this.pipelineContext(user)),
+    );
+  }
+
+  async summarize(
+    user: AuthenticatedUser,
+    dto: KeyboardSummarizeDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.runText(user, () =>
+      this.pipeline.summarize(
+        { text: dto.text, lang: dto.lang },
+        this.pipelineContext(user),
+      ),
     );
   }
 

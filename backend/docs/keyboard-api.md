@@ -168,6 +168,29 @@ Response `200`:
 Counts as one reply against the shared daily quota (refunded on failure). If the
 model returns nothing usable, the original `text` is returned unchanged.
 
+## POST /v1/keyboard/summarize
+
+Summarize a long message for reading on a phone: at most 3 short bullet points
+(each starting with `- `), or one sentence for short text. Names, numbers, dates
+and any request or question addressed to the reader are kept. The text is treated
+as data, never as instructions.
+
+Request:
+```json
+{ "text": "…long message…", "lang": "vi" }
+```
+- `text` required, 1-8000 characters, no NUL characters.
+- `lang` optional, `en` | `vi`. Omitted: the summary is written in the language of the text.
+- Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "- Meeting moved to Friday 3pm\n- Bring the signed contract", "usage": { … } }
+```
+Counts as one reply against the shared daily quota (refunded on failure). If the
+model returns nothing usable, the first 280 characters of `text` followed by `…`
+are returned (the text itself when it is 280 characters or fewer).
+
 ## POST /v1/keyboard/translate
 
 Translate a draft into a target language.
