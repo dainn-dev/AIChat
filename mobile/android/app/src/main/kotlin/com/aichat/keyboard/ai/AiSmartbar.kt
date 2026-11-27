@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aichat.keyboard.capture.ChatCaptureLauncher
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.Tone
 import com.aichat.keyboard.sticker.StickerTag
 import com.aichat.keyboard.sticker.suggest.AiReplyStickerSuggestions
@@ -50,14 +51,27 @@ import org.florisboard.lib.snygg.ui.SnyggIcon
 import org.florisboard.lib.snygg.ui.SnyggIconButton
 import org.florisboard.lib.snygg.ui.SnyggRow
 
-/** The chips shown when the AI button is open, after the "Suggest replies" chip, in display order. */
-private val AiChips: List<Pair<AiAction, Int>> = listOf(
-    AiAction.Rewrite(Tone.FLIRTY) to R.string.aichat__ai__rewrite_flirty,
-    AiAction.Rewrite(Tone.FRIENDLY) to R.string.aichat__ai__rewrite_friendly,
-    AiAction.Rewrite(Tone.PROFESSIONAL) to R.string.aichat__ai__rewrite_polite,
-    AiAction.Rewrite(Tone.FUNNY) to R.string.aichat__ai__rewrite_funny,
+/** The translate chips that end the main row, after the submenu chips. */
+private val TranslateChips: List<Pair<AiAction, Int>> = listOf(
     AiAction.Translate("en") to R.string.aichat__ai__translate_en,
     AiAction.Translate("vi") to R.string.aichat__ai__translate_vi,
+)
+
+/** The Tone submenu chips, in display order. */
+private val ToneMenuChips: List<Pair<AiAction, Int>> = listOf(
+    AiAction.Rewrite(Tone.FORMAL) to R.string.aichat__ai__rewrite_formal,
+    AiAction.Rewrite(Tone.CASUAL) to R.string.aichat__ai__rewrite_casual,
+    AiAction.Rewrite(Tone.PROFESSIONAL) to R.string.aichat__ai__rewrite_professional,
+    AiAction.Rewrite(Tone.FRIENDLY) to R.string.aichat__ai__rewrite_friendly,
+    AiAction.Rewrite(Tone.FUNNY) to R.string.aichat__ai__rewrite_funny,
+    AiAction.Rewrite(Tone.FLIRTY) to R.string.aichat__ai__rewrite_flirty,
+)
+
+/** The Rewrite submenu chips, in display order. */
+private val RewriteMenuChips: List<Pair<AiAction, Int>> = listOf(
+    AiAction.Rephrase(RewriteMode.IMPROVE) to R.string.aichat__ai__rewrite_improve,
+    AiAction.Rephrase(RewriteMode.SHORTEN) to R.string.aichat__ai__rewrite_shorten,
+    AiAction.Rephrase(RewriteMode.EXPAND) to R.string.aichat__ai__rewrite_expand,
 )
 
 /** Reply tones, flirty first (the main use case). */
@@ -117,6 +131,10 @@ fun RowScope.AiSmartbarPanel(controller: AiAssistController) {
             AiAssistState.Closed -> Unit
             AiAssistState.Ready -> ActionChips(controller)
             AiAssistState.ChoosingReplyTone -> ToneChips(controller)
+            is AiAssistState.Submenu -> SubmenuChips(
+                controller,
+                if (s.menu == AiMenu.TONE) ToneMenuChips else RewriteMenuChips,
+            )
             is AiAssistState.Translating -> TranslatePanel(controller, s)
             is AiAssistState.Suggestions -> SuggestionPanel(controller, s.replies, s.stickerTags)
             is AiAssistState.Loading -> {
@@ -165,7 +183,22 @@ private fun ActionChips(controller: AiAssistController) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item { Chip(R.string.aichat__ai__suggest_replies, active = true) { controller.startReply() } }
-        items(AiChips) { (action, label) ->
+        item { Chip(R.string.aichat__ai__rewrite_menu) { controller.openMenu(AiMenu.REWRITE) } }
+        item { Chip(R.string.aichat__ai__tone_menu) { controller.openMenu(AiMenu.TONE) } }
+        items(TranslateChips) { (action, label) ->
+            Chip(label) { controller.run(action) }
+        }
+    }
+}
+
+@Composable
+private fun SubmenuChips(controller: AiAssistController, chips: List<Pair<AiAction, Int>>) {
+    LazyRow(
+        modifier = Modifier.fillMaxHeight(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
+        items(chips) { (action, label) ->
             Chip(label) { controller.run(action) }
         }
     }

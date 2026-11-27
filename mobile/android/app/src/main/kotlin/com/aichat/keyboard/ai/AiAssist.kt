@@ -108,6 +108,8 @@ internal class AiChatTextBackend(
         val result = when (action) {
             // `lang` omitted: the backend answers in the language of the text.
             is AiAction.Rewrite -> client.rewrite(KeyboardRewriteRequest(text = text, tone = action.tone)).map { it.text }
+            is AiAction.Rephrase ->
+                client.rewrite(KeyboardRewriteRequest(text = text, mode = action.mode)).map { it.text }
             is AiAction.Translate ->
                 client.translate(KeyboardTranslateRequest(text = text, targetLang = action.targetLang)).map { it.text }
             // Replies go through reply(); the controller never routes them here.

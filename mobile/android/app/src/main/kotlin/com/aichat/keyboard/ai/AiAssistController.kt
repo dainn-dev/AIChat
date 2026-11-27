@@ -6,6 +6,7 @@ package com.aichat.keyboard.ai
 
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.Tone
 import com.aichat.keyboard.reply.CapturedConversation
 import com.aichat.keyboard.reply.ConversationCapturer
@@ -23,6 +24,9 @@ import java.io.InterruptedIOException
 /** What the AI button can do with the text in the focused field. */
 sealed interface AiAction {
     data class Rewrite(val tone: Tone) : AiAction
+
+    /** Rewrite the field by [mode] (improve, shorten, expand) without changing its tone. */
+    data class Rephrase(val mode: RewriteMode) : AiAction
 
     /** [targetLang] is a backend language code, e.g. `en` or `vi`. */
     data class Translate(val targetLang: String) : AiAction
@@ -58,12 +62,18 @@ enum class AiFailure {
     UNSUPPORTED_CHAT_APP,
 }
 
+/** The submenus opened from the main chips. */
+enum class AiMenu { TONE, REWRITE }
+
 sealed interface AiAssistState {
     /** The smartbar shows its normal suggestions. */
     data object Closed : AiAssistState
 
     /** The action chips are shown. */
     data object Ready : AiAssistState
+
+    /** A submenu of the main chips ([AiMenu.TONE] or [AiMenu.REWRITE]) is shown; back returns to [Ready]. */
+    data class Submenu(val menu: AiMenu) : AiAssistState
 
     /** [fromSuggestions]: a reply request started from [Suggestions] (another tone), so the tall bar stays. */
     data class Loading(val action: AiAction, val fromSuggestions: Boolean = false) : AiAssistState
@@ -347,10 +357,15 @@ class AiAssistController(
     fun dismissMessage() {
         val s = _state.value
         if (s is AiAssistState.Done || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
-            s == AiAssistState.ChoosingReplyTone
+            s is AiAssistState.Submenu || s == AiAssistState.ChoosingReplyTone
         ) {
             _state.value = AiAssistState.Ready
         }
+    }
+
+    /** Opens [menu]'s chips; only from the main chips. */
+    fun openMenu(menu: AiMenu) {
+        if (_state.value == AiAssistState.Ready) _state.value = AiAssistState.Submenu(menu)
     }
 
     fun run(action: AiAction) {

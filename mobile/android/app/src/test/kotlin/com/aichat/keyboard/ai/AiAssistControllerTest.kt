@@ -2,6 +2,7 @@ package com.aichat.keyboard.ai
 
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.Tone
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -238,5 +239,49 @@ class AiAssistControllerTest {
         c.undo()
 
         assertEquals(AiAssistState.Failed(AiFailure.UNAVAILABLE), c.state.value)
+    }
+
+    @Test
+    fun `tone chip opens the tone submenu and back returns to the main chips`() = runTest {
+        val c = controller(FakeEditor(), FakeBackend())
+        c.toggle()
+
+        c.openMenu(AiMenu.TONE)
+        assertEquals(AiAssistState.Submenu(AiMenu.TONE), c.state.value)
+
+        c.dismissMessage()
+        assertEquals(AiAssistState.Ready, c.state.value)
+    }
+
+    @Test
+    fun `rephrase shorter replaces the field and offers undo`() = runTest {
+        val editor = FakeEditor(text = "xin chao")
+        val backend = FakeBackend()
+        val c = controller(editor, backend)
+        c.toggle()
+        c.openMenu(AiMenu.REWRITE)
+
+        val shorter = AiAction.Rephrase(RewriteMode.SHORTEN)
+        c.run(shorter)
+        advanceUntilIdle()
+
+        assertEquals(listOf<Pair<AiAction, String>>(shorter to "xin chao"), backend.calls)
+        assertEquals(AiAssistState.Done(original = "xin chao", applied = "Xin chào!"), c.state.value)
+    }
+
+    @Test
+    fun `openMenu is ignored while loading`() = runTest {
+        val backend = FakeBackend().apply { gate = CompletableDeferred() }
+        val c = controller(FakeEditor(), backend)
+        c.toggle()
+        c.run(friendly)
+        val loading = c.state.value
+        assertTrue(loading is AiAssistState.Loading)
+
+        c.openMenu(AiMenu.TONE)
+
+        assertEquals(loading, c.state.value)
+        backend.gate!!.complete(Unit)
+        advanceUntilIdle()
     }
 }
