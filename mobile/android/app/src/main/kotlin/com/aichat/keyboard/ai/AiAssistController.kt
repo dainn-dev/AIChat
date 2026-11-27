@@ -31,6 +31,12 @@ sealed interface AiAction {
     /** [targetLang] is a backend language code, e.g. `en` or `vi`. */
     data class Translate(val targetLang: String) : AiAction
 
+    /** Fix spelling and grammar of the field without rewording it. */
+    data object FixGrammar : AiAction
+
+    /** Write a new text from the field's content, which is the instruction (e.g. "birthday wish for my boss"). */
+    data object Compose : AiAction
+
     /** Suggest replies to the chat behind the field (see [com.aichat.keyboard.reply.ConversationProvider]). */
     data class Reply(val tone: Tone) : AiAction
 }
@@ -40,6 +46,9 @@ enum class AiFailure {
     /** No editor, or a field where text must not leave the device (password). */
     UNAVAILABLE,
     EMPTY_TEXT,
+
+    /** [AiAction.Compose] on an empty field: there is no instruction to write from. */
+    EMPTY_PROMPT,
     TOO_LONG,
     NOT_SIGNED_IN,
     QUOTA,
@@ -83,6 +92,9 @@ sealed interface AiAssistState {
      * still holds [applied].
      */
     data class Done(val original: String, val applied: String) : AiAssistState
+
+    /** [AiAction.FixGrammar] found nothing to fix; the field was not touched. */
+    data object NoIssues : AiAssistState
 
     /** Reply flow: the tone chips (Flirty, Funny, ...) are shown. */
     data object ChoosingReplyTone : AiAssistState
@@ -356,7 +368,7 @@ class AiAssistController(
     /** Back to the chips after a result or an error. */
     fun dismissMessage() {
         val s = _state.value
-        if (s is AiAssistState.Done || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
+        if (s is AiAssistState.Done || s is AiAssistState.NoIssues || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
             s is AiAssistState.Submenu || s == AiAssistState.ChoosingReplyTone
         ) {
             _state.value = AiAssistState.Ready
@@ -378,7 +390,8 @@ class AiAssistController(
         }
         val input = original.trim()
         when {
-            input.isEmpty() -> return fail(AiFailure.EMPTY_TEXT)
+            input.isEmpty() ->
+                return fail(if (action == AiAction.Compose) AiFailure.EMPTY_PROMPT else AiFailure.EMPTY_TEXT)
             input.length > MAX_TEXT_LENGTH -> return fail(AiFailure.TOO_LONG)
         }
         _state.value = AiAssistState.Loading(action)
@@ -386,7 +399,7 @@ class AiAssistController(
             val result = backend.run(action, input)
             _state.value = when (result) {
                 is ApiResult.Failure -> AiAssistState.Failed(result.error.toFailure())
-                is ApiResult.Success -> apply(original, result.value)
+                is ApiResult.Success -> apply(action, original, result.value)
             }
         }
     }
@@ -504,8 +517,9 @@ class AiAssistController(
         _state.value = s.copy(preview = preview)
     }
 
-    private fun apply(original: String, newText: String): AiAssistState {
+    private fun apply(action: AiAction, original: String, newText: String): AiAssistState {
         if (editor.readAllText() != FieldRead.Text(original)) return AiAssistState.Failed(AiFailure.TEXT_CHANGED)
+        if (action == AiAction.FixGrammar && newText.trim() == original.trim()) return AiAssistState.NoIssues
         return if (editor.replaceAllText(newText)) {
             AiAssistState.Done(original, applied = newText)
         } else {

@@ -149,6 +149,10 @@ fun RowScope.AiSmartbarPanel(controller: AiAssistController) {
                 Chip(R.string.aichat__ai__undo, active = true) { controller.undo() }
                 Chip(R.string.aichat__ai__ok) { controller.dismissMessage() }
             }
+            AiAssistState.NoIssues -> {
+                Message(R.string.aichat__ai__no_issues)
+                Chip(R.string.aichat__ai__ok) { controller.dismissMessage() }
+            }
             is AiAssistState.Failed -> {
                 Message(s.messageRes(), maxLines = AiSmartbarLayout.MESSAGE_MAX_LINES)
                 val readerChip = when {
@@ -183,8 +187,10 @@ private fun ActionChips(controller: AiAssistController) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item { Chip(R.string.aichat__ai__suggest_replies, active = true) { controller.startReply() } }
+        item { Chip(R.string.aichat__ai__fix_grammar) { controller.run(AiAction.FixGrammar) } }
         item { Chip(R.string.aichat__ai__rewrite_menu) { controller.openMenu(AiMenu.REWRITE) } }
         item { Chip(R.string.aichat__ai__tone_menu) { controller.openMenu(AiMenu.TONE) } }
+        item { Chip(R.string.aichat__ai__compose) { controller.run(AiAction.Compose) } }
         items(TranslateChips) { (action, label) ->
             Chip(label) { controller.run(action) }
         }
@@ -331,6 +337,7 @@ private fun AiAssistState.Failed.messageRes(): Int =
 internal fun AiFailure.messageRes(): Int = when (this) {
     AiFailure.UNAVAILABLE -> R.string.aichat__ai__error_unavailable
     AiFailure.EMPTY_TEXT -> R.string.aichat__ai__error_empty
+    AiFailure.EMPTY_PROMPT -> R.string.aichat__ai__error_empty_prompt
     AiFailure.TOO_LONG -> R.string.aichat__ai__error_too_long
     AiFailure.NOT_SIGNED_IN -> R.string.aichat__ai__error_not_signed_in
     AiFailure.QUOTA -> R.string.aichat__ai__error_quota

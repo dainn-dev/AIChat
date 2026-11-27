@@ -13,6 +13,8 @@ import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.error.errorOrNull
 import com.aichat.keyboard.core.network.error.map
+import com.aichat.keyboard.core.network.model.KeyboardComposeRequest
+import com.aichat.keyboard.core.network.model.KeyboardProofreadRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
 import com.aichat.keyboard.core.network.model.Tone
@@ -110,6 +112,8 @@ internal class AiChatTextBackend(
             is AiAction.Rewrite -> client.rewrite(KeyboardRewriteRequest(text = text, tone = action.tone)).map { it.text }
             is AiAction.Rephrase ->
                 client.rewrite(KeyboardRewriteRequest(text = text, mode = action.mode)).map { it.text }
+            AiAction.FixGrammar -> client.proofread(KeyboardProofreadRequest(text = text)).map { it.text }
+            AiAction.Compose -> client.compose(KeyboardComposeRequest(instruction = text)).map { it.text }
             is AiAction.Translate ->
                 client.translate(KeyboardTranslateRequest(text = text, targetLang = action.targetLang)).map { it.text }
             // Replies go through reply(); the controller never routes them here.

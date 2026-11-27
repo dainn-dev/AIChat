@@ -223,6 +223,8 @@
     <string name="aichat__ai__error_timeout">AI took too long, try again</string>
     <string name="aichat__ai__error_server">AI is unavailable, try again later</string>
     <string name="aichat__ai__error_text_changed">The text changed, try again</string>
+    <string name="aichat__ai__no_issues">No mistakes found</string>
+    <string name="aichat__ai__error_empty_prompt">Type what you want written, e.g. \"birthday wish for my boss\"</string>
 
     <!-- Screenshot share target (com.aichat.keyboard.share) -->
     <string name="aichat__share__target_label">AIChat reply suggestions</string>

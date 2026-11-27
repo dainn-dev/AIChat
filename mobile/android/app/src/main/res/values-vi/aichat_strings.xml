@@ -215,6 +215,8 @@
     <string name="aichat__ai__error_timeout">AI phản hồi quá lâu, hãy thử lại</string>
     <string name="aichat__ai__error_server">AI đang gặp lỗi, thử lại sau</string>
     <string name="aichat__ai__error_text_changed">Nội dung đã thay đổi, hãy thử lại</string>
+    <string name="aichat__ai__no_issues">Không thấy lỗi nào</string>
+    <string name="aichat__ai__error_empty_prompt">Gõ yêu cầu vào ô nhập, ví dụ \"lời chúc sinh nhật sếp\"</string>
 
     <!-- Màn hình chính (bản dịch tiếng Việt cho chuỗi của FlorisBoard) -->
     <string name="settings__home__title">Chào mừng đến với {app_name}</string>

@@ -284,4 +284,84 @@ class AiAssistControllerTest {
         backend.gate!!.complete(Unit)
         advanceUntilIdle()
     }
+
+    @Test
+    fun `fix grammar replaces the field and offers undo`() = runTest {
+        val editor = FakeEditor(text = "xin chao ban")
+        val backend = FakeBackend(ApiResult.Success("Xin chào bạn"))
+        val c = controller(editor, backend)
+        c.toggle()
+
+        c.run(AiAction.FixGrammar)
+        advanceUntilIdle()
+
+        assertEquals(listOf<Pair<AiAction, String>>(AiAction.FixGrammar to "xin chao ban"), backend.calls)
+        assertEquals(listOf("Xin chào bạn"), editor.replaced)
+        assertEquals(AiAssistState.Done(original = "xin chao ban", applied = "Xin chào bạn"), c.state.value)
+        c.undo()
+        assertEquals("xin chao ban", editor.text)
+    }
+
+    @Test
+    fun `fix grammar with nothing to fix reports no issues without editing`() = runTest {
+        val editor = FakeEditor(text = "xin chao")
+        val backend = FakeBackend(ApiResult.Success("xin chao"))
+        val c = controller(editor, backend)
+        c.toggle()
+
+        c.run(AiAction.FixGrammar)
+        advanceUntilIdle()
+
+        assertTrue(editor.replaced.isEmpty())
+        assertEquals(AiAssistState.NoIssues, c.state.value)
+        c.dismissMessage()
+        assertEquals(AiAssistState.Ready, c.state.value)
+    }
+
+    @Test
+    fun `write with AI uses the field as the instruction`() = runTest {
+        val editor = FakeEditor(text = "  birthday wish for my boss ")
+        val backend = FakeBackend(ApiResult.Success("Happy birthday!"))
+        val c = controller(editor, backend)
+        c.toggle()
+
+        c.run(AiAction.Compose)
+        advanceUntilIdle()
+
+        assertEquals(listOf<Pair<AiAction, String>>(AiAction.Compose to "birthday wish for my boss"), backend.calls)
+        assertEquals(listOf("Happy birthday!"), editor.replaced)
+        assertEquals(
+            AiAssistState.Done(original = "  birthday wish for my boss ", applied = "Happy birthday!"),
+            c.state.value,
+        )
+    }
+
+    @Test
+    fun `write with AI on an empty field asks for an instruction`() = runTest {
+        val backend = FakeBackend()
+        val c = controller(FakeEditor(text = "   "), backend)
+        c.toggle()
+
+        c.run(AiAction.Compose)
+        advanceUntilIdle()
+
+        assertEquals(AiAssistState.Failed(AiFailure.EMPTY_PROMPT), c.state.value)
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun `a grammar result is dropped when the user edited the field while waiting`() = runTest {
+        val editor = FakeEditor(text = "xin chao")
+        val backend = FakeBackend(ApiResult.Success("xin chao")).apply { gate = CompletableDeferred() }
+        val c = controller(editor, backend)
+        c.toggle()
+        c.run(AiAction.FixGrammar)
+
+        editor.text = "xin chao ban"
+        backend.gate!!.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(AiAssistState.Failed(AiFailure.TEXT_CHANGED), c.state.value)
+        assertTrue(editor.replaced.isEmpty())
+    }
 }
