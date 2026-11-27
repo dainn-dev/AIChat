@@ -162,6 +162,9 @@ private fun toneLabel(tone: Tone): String = stringRes(
         Tone.FRIENDLY -> R.string.aichat__share__tone_friendly
         Tone.PROFESSIONAL -> R.string.aichat__share__tone_polite
         Tone.MATURE -> R.string.aichat__share__tone_mature
+        // Writing-tool tones: not offered in the share tone picker, labelled with the closest existing tone.
+        Tone.FORMAL -> R.string.aichat__share__tone_polite
+        Tone.CASUAL -> R.string.aichat__share__tone_friendly
     },
 )
 

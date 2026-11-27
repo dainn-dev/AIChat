@@ -9,9 +9,13 @@ import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.error.ErrorEnvelopeMapper
 import com.aichat.keyboard.core.network.model.AuthTokensResponse
 import com.aichat.keyboard.core.network.model.ConversationListResponse
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
+import com.aichat.keyboard.core.network.model.KeyboardComposeRequest
+import com.aichat.keyboard.core.network.model.KeyboardProofreadRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyResponse
 import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
+import com.aichat.keyboard.core.network.model.KeyboardSummarizeRequest
 import com.aichat.keyboard.core.network.model.KeyboardTextResponse
 import com.aichat.keyboard.core.network.model.KeyboardTranslateRequest
 import com.aichat.keyboard.core.network.model.LoginRequest
@@ -120,6 +124,18 @@ class AiChatClient internal constructor(
 
     suspend fun translate(request: KeyboardTranslateRequest): ApiResult<KeyboardTextResponse> =
         authed { api.translate(request) }
+
+    suspend fun proofread(request: KeyboardProofreadRequest): ApiResult<KeyboardTextResponse> =
+        authed { api.proofread(request) }
+
+    suspend fun summarize(request: KeyboardSummarizeRequest): ApiResult<KeyboardTextResponse> =
+        authed { api.summarize(request) }
+
+    suspend fun compose(request: KeyboardComposeRequest): ApiResult<KeyboardTextResponse> =
+        authed { api.compose(request) }
+
+    suspend fun chat(request: KeyboardChatRequest): ApiResult<KeyboardTextResponse> =
+        authed { api.chat(request) }
 
     // -- Plumbing ---------------------------------------------------------------------------------------------
 

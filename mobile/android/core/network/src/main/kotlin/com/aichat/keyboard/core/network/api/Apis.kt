@@ -2,9 +2,13 @@ package com.aichat.keyboard.core.network.api
 
 import com.aichat.keyboard.core.network.model.AuthTokensResponse
 import com.aichat.keyboard.core.network.model.ConversationListResponse
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
+import com.aichat.keyboard.core.network.model.KeyboardComposeRequest
+import com.aichat.keyboard.core.network.model.KeyboardProofreadRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyResponse
 import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
+import com.aichat.keyboard.core.network.model.KeyboardSummarizeRequest
 import com.aichat.keyboard.core.network.model.KeyboardTextResponse
 import com.aichat.keyboard.core.network.model.KeyboardTranslateRequest
 import com.aichat.keyboard.core.network.model.LoginRequest
@@ -81,4 +85,16 @@ internal interface AiChatApi {
 
     @POST("v1/keyboard/translate")
     suspend fun translate(@Body body: KeyboardTranslateRequest): KeyboardTextResponse
+
+    @POST("v1/keyboard/proofread")
+    suspend fun proofread(@Body body: KeyboardProofreadRequest): KeyboardTextResponse
+
+    @POST("v1/keyboard/summarize")
+    suspend fun summarize(@Body body: KeyboardSummarizeRequest): KeyboardTextResponse
+
+    @POST("v1/keyboard/compose")
+    suspend fun compose(@Body body: KeyboardComposeRequest): KeyboardTextResponse
+
+    @POST("v1/keyboard/chat")
+    suspend fun chat(@Body body: KeyboardChatRequest): KeyboardTextResponse
 }

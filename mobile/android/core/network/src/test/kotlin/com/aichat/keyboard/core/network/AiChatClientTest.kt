@@ -4,6 +4,12 @@ import com.aichat.keyboard.core.network.auth.AuthTokens
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.model.ChatMessage
+import com.aichat.keyboard.core.network.model.ChatRole
+import com.aichat.keyboard.core.network.model.KeyboardChatMessage
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
+import com.aichat.keyboard.core.network.model.KeyboardProofreadRequest
+import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.MessageSender
 import com.aichat.keyboard.core.network.model.OutputLang
@@ -297,6 +303,54 @@ class AiChatClientTest {
         assertIs<ApiError.Unauthorized>((result as ApiResult.Failure).error)
         assertEquals(3, server.requestCount)
         assertEquals(newTokens, store.current())
+    }
+
+    // -- Writing tools ------------------------------------------------------------------------------------------
+
+    private val textPayload = """{ "text": "fixed", "usage": ${Payloads.USAGE} }"""
+
+    @Test
+    fun `proofread posts text to v1 keyboard proofread`() = runBlocking {
+        server.enqueue(jsonResponse(200, textPayload))
+
+        val result = client(InMemoryTokenStore(oldTokens)).proofread(KeyboardProofreadRequest("helo"))
+
+        assertEquals("fixed", (result as ApiResult.Success).value.text)
+        val request = server.takeRequest()
+        assertEquals("/v1/keyboard/proofread", request.path)
+        assertEquals("""{"text":"helo"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `rewrite with a mode omits the tone`() = runBlocking {
+        server.enqueue(jsonResponse(200, textPayload))
+
+        client(InMemoryTokenStore(oldTokens))
+            .rewrite(KeyboardRewriteRequest(text = "hello there", mode = RewriteMode.SHORTEN))
+
+        val raw = server.takeRequest().body.readUtf8()
+        assertTrue(raw.contains("\"mode\":\"shorten\""), raw)
+        assertTrue(!raw.contains("\"tone\":"), raw)
+    }
+
+    @Test
+    fun `chat posts roles as lowercase wire names`() = runBlocking {
+        server.enqueue(jsonResponse(200, textPayload))
+        val request = KeyboardChatRequest(
+            messages = listOf(
+                KeyboardChatMessage(ChatRole.USER, "hi"),
+                KeyboardChatMessage(ChatRole.ASSISTANT, "hello"),
+                KeyboardChatMessage(ChatRole.USER, "bye"),
+            ),
+        )
+
+        client(InMemoryTokenStore(oldTokens)).chat(request)
+
+        val recorded = server.takeRequest()
+        assertEquals("/v1/keyboard/chat", recorded.path)
+        val raw = recorded.body.readUtf8()
+        assertTrue(raw.contains("\"role\":\"user\""), raw)
+        assertTrue(raw.contains("\"role\":\"assistant\""), raw)
     }
 
     // -- Error mapping over HTTP -------------------------------------------------------------------------------

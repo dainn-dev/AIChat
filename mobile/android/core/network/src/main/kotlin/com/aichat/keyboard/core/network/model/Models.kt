@@ -212,6 +212,8 @@ enum class Tone {
     @SerialName("Flirty") FLIRTY,
     @SerialName("Professional") PROFESSIONAL,
     @SerialName("Mature") MATURE,
+    @SerialName("Formal") FORMAL,
+    @SerialName("Casual") CASUAL,
 }
 
 /** Output language from the keyboard's EN/VI toggle. */
@@ -300,7 +302,57 @@ internal object LenientStringListSerializer : KSerializer<List<String>> {
 @Serializable
 data class KeyboardRewriteRequest(
     val text: String,
-    val tone: Tone,
+    /** Optional: a [mode] (improve, shorten, expand) can be sent instead of a tone. */
+    val tone: Tone? = null,
+    val lang: OutputLang? = null,
+    val mode: RewriteMode? = null,
+)
+
+/** What `POST /v1/keyboard/rewrite` does to the text when no tone is given. */
+@Serializable
+enum class RewriteMode {
+    @SerialName("improve") IMPROVE,
+    @SerialName("shorten") SHORTEN,
+    @SerialName("expand") EXPAND,
+}
+
+/** `POST /v1/keyboard/proofread`. */
+@Serializable
+data class KeyboardProofreadRequest(
+    val text: String,
+)
+
+/** `POST /v1/keyboard/summarize`. The backend accepts up to 8000 chars of text. */
+@Serializable
+data class KeyboardSummarizeRequest(
+    val text: String,
+    val lang: OutputLang? = null,
+)
+
+/** `POST /v1/keyboard/compose`: write a message from a free-form instruction. */
+@Serializable
+data class KeyboardComposeRequest(
+    val instruction: String,
+    val tone: Tone? = null,
+    val lang: OutputLang? = null,
+)
+
+@Serializable
+enum class ChatRole {
+    @SerialName("user") USER,
+    @SerialName("assistant") ASSISTANT,
+}
+
+@Serializable
+data class KeyboardChatMessage(
+    val role: ChatRole,
+    val content: String,
+)
+
+/** `POST /v1/keyboard/chat`, stateless: 1-12 turns, the last one must be from the user. */
+@Serializable
+data class KeyboardChatRequest(
+    val messages: List<KeyboardChatMessage>,
     val lang: OutputLang? = null,
 )
 
@@ -314,7 +366,7 @@ data class KeyboardTranslateRequest(
     @SerialName("source_lang") val sourceLang: String? = null,
 )
 
-/** Response of rewrite and translate. */
+/** Response of rewrite, translate, proofread, summarize, compose and chat. */
 @Serializable
 data class KeyboardTextResponse(
     val text: String,
