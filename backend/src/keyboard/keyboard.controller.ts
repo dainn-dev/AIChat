@@ -17,6 +17,7 @@ import {
   KeyboardTranslateDto,
 } from './dto/keyboard.dto';
 import {
+  KeyboardComposeDto,
   KeyboardProofreadDto,
   KeyboardSummarizeDto,
 } from './dto/keyboard-writing.dto';
@@ -67,6 +68,15 @@ export class KeyboardController {
     @Body() dto: KeyboardSummarizeDto,
   ): Promise<KeyboardTextResponse> {
     return this.keyboard.summarize(user, dto);
+  }
+
+  @Post('compose')
+  @HttpCode(HttpStatus.OK)
+  compose(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: KeyboardComposeDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.keyboard.compose(user, dto);
   }
 
   @Post('translate')

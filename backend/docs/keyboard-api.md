@@ -191,6 +191,28 @@ Counts as one reply against the shared daily quota (refunded on failure). If the
 model returns nothing usable, the first 280 characters of `text` followed by `…`
 are returned (the text itself when it is 280 characters or fewer).
 
+## POST /v1/keyboard/compose
+
+"Write with AI": write a ready-to-send message from the user's own instruction.
+The reply is plain text with no title, preamble, quotes or explanation, and is
+kept under about 150 words unless the instruction asks for more.
+
+Request:
+```json
+{ "instruction": "tell my landlord the rent is coming Friday", "tone": "Formal", "lang": "en" }
+```
+- `instruction` required, 1-2000 characters, no NUL characters.
+- `tone` optional, one of the rewrite tones. Omitted: no tone guidance.
+- `lang` optional, `en` | `vi`. Omitted: written in the language of the instruction.
+- Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "Dear Mr. Tran, the rent will reach you on Friday. Thank you for your patience.", "usage": { … } }
+```
+Counts as one reply against the shared daily quota (refunded on failure). If the
+model returns nothing usable, the `instruction` itself is returned unchanged.
+
 ## POST /v1/keyboard/translate
 
 Translate a draft into a target language.

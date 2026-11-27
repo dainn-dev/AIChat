@@ -39,21 +39,25 @@ export class StubLlmProvider implements LlmProvider {
     };
   }
 
+  /** The text between `<text>` tags, or the whole prompt when undelimited. */
+  private unwrapText(user: string): string {
+    const inner = /<text>\n([\s\S]*)\n<\/text>/.exec(user);
+    return inner ? inner[1] : user;
+  }
+
   private render(request: LlmCompletionRequest, seed: number): string {
     switch (request.type) {
       case AiRequestType.Translate:
         // Deterministic stand-in; the real provider returns the translation.
         return `(translated) ${request.prompt.user}`;
-      case AiRequestType.Proofread: {
+      case AiRequestType.Proofread:
         // Stand-in: echo the text between the <text> tags.
-        const inner = /<text>\n([\s\S]*)\n<\/text>/.exec(request.prompt.user);
-        return `(proofread) ${inner ? inner[1] : request.prompt.user}`;
-      }
-      case AiRequestType.Summarize: {
-        const inner = /<text>\n([\s\S]*)\n<\/text>/.exec(request.prompt.user);
-        const body = inner ? inner[1] : request.prompt.user;
-        return `- (summary) ${body.slice(0, 60)}`;
-      }
+        return `(proofread) ${this.unwrapText(request.prompt.user)}`;
+      case AiRequestType.Summarize:
+        return `- (summary) ${this.unwrapText(request.prompt.user).slice(0, 60)}`;
+      case AiRequestType.Compose:
+        // Stand-in: the instruction is the user prompt, undelimited.
+        return `(composed) ${request.prompt.user}`;
       case AiRequestType.Rewrite:
         return 'Here is a polished take on that — clear, warm, and easy to read.';
       case AiRequestType.Reply:

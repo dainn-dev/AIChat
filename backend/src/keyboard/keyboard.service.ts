@@ -14,6 +14,7 @@ import {
   KeyboardTranslateDto,
 } from './dto/keyboard.dto';
 import {
+  KeyboardComposeDto,
   KeyboardProofreadDto,
   KeyboardSummarizeDto,
 } from './dto/keyboard-writing.dto';
@@ -114,6 +115,18 @@ export class KeyboardService {
     return this.runText(user, () =>
       this.pipeline.summarize(
         { text: dto.text, lang: dto.lang },
+        this.pipelineContext(user),
+      ),
+    );
+  }
+
+  async compose(
+    user: AuthenticatedUser,
+    dto: KeyboardComposeDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.runText(user, () =>
+      this.pipeline.compose(
+        { instruction: dto.instruction, tone: dto.tone, lang: dto.lang },
         this.pipelineContext(user),
       ),
     );

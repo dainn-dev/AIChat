@@ -373,3 +373,39 @@ describe('AiPipelineService.summarize', () => {
     );
   });
 });
+
+describe('AiPipelineService.compose', () => {
+  const emptyProvider = () => {
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: '',
+        provider: 'test',
+        model: 'm',
+        tokensIn: 1,
+        tokensOut: 1,
+      } as LlmCompletionResult),
+    };
+    return { provider, ...build(provider as unknown as LlmProvider) };
+  };
+
+  it('falls back to the instruction on empty output', async () => {
+    const { provider, service } = emptyProvider();
+    await expect(
+      service.compose({ instruction: 'say hi', tone: Tone.Formal }, ctx),
+    ).resolves.toBe('say hi');
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Compose,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('returns the stub composition', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(service.compose({ instruction: 'say hi' }, ctx)).resolves.toBe(
+      '(composed) say hi',
+    );
+  });
+});

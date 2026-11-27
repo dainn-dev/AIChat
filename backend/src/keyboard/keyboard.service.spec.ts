@@ -32,6 +32,7 @@ function build() {
     rewrite: jest.fn().mockResolvedValue('rewritten'),
     proofread: jest.fn().mockResolvedValue('proofread'),
     summarize: jest.fn().mockResolvedValue('summarize'),
+    compose: jest.fn().mockResolvedValue('compose'),
   };
   const usage = {
     runWithQuota: jest.fn(
@@ -203,6 +204,33 @@ describe('KeyboardService.summarize', () => {
     await expect(service.summarize(user, { text: 'x' })).rejects.toBeInstanceOf(
       BadGatewayException,
     );
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('KeyboardService.compose', () => {
+  it('meters the call and returns the text with usage', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.compose.mockResolvedValue('Dear landlord');
+    const res = await service.compose(user, {
+      instruction: 'thank landlord',
+      tone: Tone.Formal,
+      lang: OutputLang.En,
+    });
+    expect(pipeline.compose).toHaveBeenCalledWith(
+      { instruction: 'thank landlord', tone: Tone.Formal, lang: OutputLang.En },
+      { source: AiSource.Keyboard, userId: 'user-1' },
+    );
+    expect(usage.runWithQuota).toHaveBeenCalled();
+    expect(res).toEqual({ text: 'Dear landlord', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.compose.mockRejectedValue(new BadGatewayException());
+    await expect(
+      service.compose(user, { instruction: 'x' }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
     expect(usage.getUsageSummary).not.toHaveBeenCalled();
   });
 });

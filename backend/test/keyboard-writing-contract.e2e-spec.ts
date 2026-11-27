@@ -17,7 +17,11 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
   let app: INestApplication;
   let auth: { Authorization: string };
 
-  const keyboard = { proofread: jest.fn(), summarize: jest.fn() };
+  const keyboard = {
+    proofread: jest.fn(),
+    summarize: jest.fn(),
+    compose: jest.fn(),
+  };
 
   const http = () => request(app.getHttpServer());
 
@@ -62,6 +66,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
     jest.resetAllMocks();
     keyboard.proofread.mockResolvedValue({ text: 'hello', usage: {} });
     keyboard.summarize.mockResolvedValue({ text: '- hi', usage: {} });
+    keyboard.compose.mockResolvedValue({ text: 'composed', usage: {} });
   });
 
   describe('POST /v1/keyboard/proofread', () => {
@@ -160,6 +165,74 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
       await http()
         .post('/v1/keyboard/summarize')
         .send({ text: 'a' })
+        .expect(401);
+    });
+  });
+
+  describe('POST /v1/keyboard/compose', () => {
+    it('passes instruction, tone and lang to the service', async () => {
+      const res = await http()
+        .post('/v1/keyboard/compose')
+        .set(auth)
+        .send({ instruction: 'thank my landlord', tone: 'Formal', lang: 'vi' })
+        .expect(200);
+      expect(res.body.text).toBe('composed');
+      const [user, dto] = keyboard.compose.mock.calls[0];
+      expect(user.sub).toBe('user-1');
+      expect(dto).toEqual({
+        instruction: 'thank my landlord',
+        tone: 'Formal',
+        lang: 'vi',
+      });
+    });
+
+    it('accepts a 2000-char instruction and rejects 2001', async () => {
+      await http()
+        .post('/v1/keyboard/compose')
+        .set(auth)
+        .send({ instruction: 'x'.repeat(2000) })
+        .expect(200);
+      await http()
+        .post('/v1/keyboard/compose')
+        .set(auth)
+        .send({ instruction: 'x'.repeat(2001) })
+        .expect(400);
+    });
+
+    it('rejects an unknown tone, lang and unknown fields', async () => {
+      await http()
+        .post('/v1/keyboard/compose')
+        .set(auth)
+        .send({ instruction: 'a', tone: 'Grumpy' })
+        .expect(400);
+      await http()
+        .post('/v1/keyboard/compose')
+        .set(auth)
+        .send({ instruction: 'a', lang: 'fr' })
+        .expect(400);
+      await http()
+        .post('/v1/keyboard/compose')
+        .set(auth)
+        .send({ instruction: 'a', text: 'b' })
+        .expect(400);
+    });
+
+    it.each([
+      ['empty instruction', { instruction: '' }],
+      ['missing instruction', {}],
+      ['NUL in instruction', { instruction: 'a\u0000b' }],
+    ])('rejects %s', async (_label, body) => {
+      await http()
+        .post('/v1/keyboard/compose')
+        .set(auth)
+        .send(body)
+        .expect(400);
+    });
+
+    it('requires auth', async () => {
+      await http()
+        .post('/v1/keyboard/compose')
+        .send({ instruction: 'a' })
         .expect(401);
     });
   });

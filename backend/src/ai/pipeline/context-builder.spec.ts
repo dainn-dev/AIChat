@@ -213,3 +213,36 @@ describe('ContextBuilder summarize prompt', () => {
     expect(p.system).toContain('in the same language as the text');
   });
 });
+
+describe('ContextBuilder compose prompt', () => {
+  const builder = new ContextBuilder();
+
+  it('compose prompt asks for send-ready text in the instruction language', () => {
+    const p = builder.buildComposePrompt({ instruction: 'thank my landlord' });
+    expect(p.user).toBe('thank my landlord');
+    expect(p.system).toContain('ready to paste and send as is');
+    expect(p.system).toContain('in the language of the instruction');
+  });
+
+  it('compose prompt pins an explicit language', () => {
+    const p = builder.buildComposePrompt({
+      instruction: 'x',
+      lang: OutputLang.Vi,
+    });
+    expect(p.system).toContain('Write it in Vietnamese (tiếng Việt).');
+  });
+
+  it('compose prompt applies tone and its hint', () => {
+    const p = builder.buildComposePrompt({
+      instruction: 'x',
+      tone: Tone.Formal,
+    });
+    expect(p.system).toContain('Use a Formal tone.');
+    expect(p.system).toContain(TONE_HINTS[Tone.Formal]);
+  });
+
+  it('omits the tone sentence when no tone is given', () => {
+    const p = builder.buildComposePrompt({ instruction: 'x' });
+    expect(p.system).not.toContain('tone');
+  });
+});

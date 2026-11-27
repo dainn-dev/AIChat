@@ -19,6 +19,7 @@ import {
 import { Normalizer } from './normalizer';
 import {
   AnalyzeContext,
+  ComposeContext,
   ContextBuilder,
   ProofreadContext,
   SummarizeContext,
@@ -88,6 +89,12 @@ export interface ProofreadInput {
 
 export interface SummarizeInput {
   text: string;
+  lang?: OutputLang;
+}
+
+export interface ComposeInput {
+  instruction: string;
+  tone?: Tone;
   lang?: OutputLang;
 }
 
@@ -322,6 +329,21 @@ export class AiPipelineService {
     const text = result.text.trim();
     // Degrade to the start of the original text rather than returning empty.
     return text.length > 0 ? text : summaryFallback(input.text);
+  }
+
+  /** Write a message from the user's instruction (keyboard "Write with AI"). */
+  async compose(input: ComposeInput, ctx: PipelineContext): Promise<string> {
+    const composeCtx: ComposeContext = {
+      instruction: input.instruction,
+      tone: input.tone,
+      lang: input.lang,
+    };
+    const prompt = this.contextBuilder.buildComposePrompt(composeCtx);
+
+    const { result } = await this.complete(prompt, AiRequestType.Compose, ctx);
+    const text = result.text.trim();
+    // Degrade to the instruction itself rather than returning empty.
+    return text.length > 0 ? text : input.instruction;
   }
 
   /**

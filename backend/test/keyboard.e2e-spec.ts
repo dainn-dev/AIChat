@@ -138,6 +138,24 @@ describe('Keyboard contract P4-1 (e2e)', () => {
     expect(res.body.usage.replies_used).toBe(usedBefore + 1);
   });
 
+  it('POST /v1/keyboard/compose returns composed text and meters one reply', async () => {
+    const token = await signup();
+    const prior = await http()
+      .post('/v1/keyboard/rewrite')
+      .set(auth(token))
+      .send({ text: 'hi', tone: 'Funny' });
+    const usedBefore = prior.body.usage.replies_used as number;
+
+    const res = await http()
+      .post('/v1/keyboard/compose')
+      .set(auth(token))
+      .send({ instruction: 'thank my landlord', tone: 'Formal' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.text).toBe('(composed) thank my landlord');
+    expect(res.body.usage.replies_used).toBe(usedBefore + 1);
+  });
+
   it('shares one per-user counter across reply/rewrite/translate', async () => {
     const token = await signup();
     await http()
