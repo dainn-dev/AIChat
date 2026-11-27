@@ -18,6 +18,7 @@ import {
 import { AiMessageDto } from '../../ai/dto/ai-message.dto';
 import { ReplyCandidate, UsageSnapshot } from '../../ai/dto/reply.dto';
 import { Tone } from '../../ai/enums/tone.enum';
+import { RewriteMode } from '../../ai/enums/rewrite-mode.enum';
 import { OutputLang } from '../../ai/enums/output-lang.enum';
 import { StickerTag } from '../../ai/enums/sticker-tag';
 import {
@@ -112,8 +113,14 @@ export class KeyboardRewriteDto {
   @MaxLength(2000)
   text!: string;
 
+  @IsOptional()
   @IsEnum(Tone)
-  tone!: Tone;
+  tone?: Tone;
+
+  /** Rewrite mode; omitted with no tone → improve. */
+  @IsOptional()
+  @IsEnum(RewriteMode)
+  mode?: RewriteMode;
 
   /** Output language (Android Phase 0); omitted → keep the draft's language. */
   @IsOptional()

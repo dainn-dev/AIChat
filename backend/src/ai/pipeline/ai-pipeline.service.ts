@@ -30,6 +30,7 @@ import { AiMessageDto } from '../dto/ai-message.dto';
 import { AnalyzeResponse } from '../dto/analyze.dto';
 import { ReplyCandidate } from '../dto/reply.dto';
 import { Tone } from '../enums/tone.enum';
+import { RewriteMode } from '../enums/rewrite-mode.enum';
 import { OutputLang } from '../enums/output-lang.enum';
 import { StickerTag } from '../enums/sticker-tag';
 import { AiRequestType, AiSource } from '../enums/source.enum';
@@ -67,7 +68,8 @@ export interface AnalyzeInput {
 
 export interface RewriteInput {
   text: string;
-  tone: Tone;
+  tone?: Tone;
+  mode?: RewriteMode;
   /** Explicit output language (keyboard EN/VI toggle); omitted → auto. */
   lang?: OutputLang;
 }
@@ -218,6 +220,7 @@ export class AiPipelineService {
     const rewriteCtx: RewriteContext = {
       text: input.text,
       tone: input.tone,
+      mode: input.mode,
       lang: input.lang,
     };
     const prompt = this.contextBuilder.buildRewritePrompt(rewriteCtx);

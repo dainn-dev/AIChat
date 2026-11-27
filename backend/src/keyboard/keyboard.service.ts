@@ -93,7 +93,7 @@ export class KeyboardService {
       UsageMetric.Reply,
       () =>
         this.pipeline.rewrite(
-          { text: dto.text, tone: dto.tone, lang: dto.lang },
+          { text: dto.text, tone: dto.tone, mode: dto.mode, lang: dto.lang },
           { source: AiSource.Keyboard, userId: user.sub },
         ),
     );

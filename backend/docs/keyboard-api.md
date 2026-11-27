@@ -129,12 +129,17 @@ Erase a stored conversation with `DELETE /conversations/:id` (below).
 
 ## POST /v1/keyboard/rewrite
 
-Rewrite a draft in a tone.
+Rewrite a draft in a tone, or by mode (improve, shorten, expand).
 
 Request:
 ```json
 { "text": "ok sounds good", "tone": "Professional", "lang": "en" }
+{ "text": "ok sounds good", "mode": "shorten" }
 ```
+- `tone` optional: `Friendly | Funny | Flirty | Professional | Mature | Formal | Casual`.
+- `mode` optional: `improve | shorten | expand`. With no `tone` and no `mode`
+  the draft is improved. If both are given, the tone is applied and the mode
+  adjusts length/style on top. (`POST /ai/rewrite` still requires `tone`.)
 - `lang` optional, `en | vi` (Android Phase 0): write the result in that
   language (translating if needed). Omitted → keep the draft's language.
 

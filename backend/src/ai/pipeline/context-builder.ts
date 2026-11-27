@@ -3,6 +3,7 @@ import { LlmPrompt } from '../provider/llm-provider.interface';
 import { RetrievedMemory } from '../memory/memory-retriever.interface';
 import { NormalizedMessage } from './normalizer';
 import { Tone } from '../enums/tone.enum';
+import { RewriteMode } from '../enums/rewrite-mode.enum';
 import { OUTPUT_LANG_NAMES, OutputLang } from '../enums/output-lang.enum';
 import { MAX_STICKER_TAGS, STICKER_TAGS } from '../enums/sticker-tag';
 
@@ -29,9 +30,28 @@ export interface AnalyzeContext {
   relationshipStage?: string;
 }
 
+/** Extra style guidance appended to the rewrite prompt for some tones. */
+export const TONE_HINTS: Partial<Record<Tone, string>> = {
+  [Tone.Formal]:
+    'Formal: polite, complete sentences, no slang or emoji; in Vietnamese use respectful forms of address.',
+  [Tone.Casual]:
+    'Casual: relaxed everyday wording and short sentences; light emoji is fine if the draft uses emoji.',
+};
+
+const REWRITE_MODE_INSTRUCTIONS: Record<RewriteMode, string> = {
+  [RewriteMode.Improve]:
+    "Rewrite the user's draft so it reads clearer and more natural, fixing awkward wording.",
+  [RewriteMode.Shorten]:
+    "Rewrite the user's draft to be noticeably shorter while keeping every key point.",
+  [RewriteMode.Expand]:
+    "Rewrite the user's draft with a bit more detail, at most about twice as long.",
+};
+
 export interface RewriteContext {
   text: string;
-  tone: Tone;
+  tone?: Tone;
+  /** Omitted with no tone → improve. */
+  mode?: RewriteMode;
   /** Explicit output language; omitted → keep the draft's own language. */
   lang?: OutputLang;
 }
@@ -113,8 +133,17 @@ export class ContextBuilder {
   }
 
   buildRewritePrompt(ctx: RewriteContext): LlmPrompt {
+    const parts: string[] = [];
+    if (ctx.tone) {
+      parts.push(`Rewrite the user's draft message into a ${ctx.tone} tone.`);
+      const hint = TONE_HINTS[ctx.tone];
+      if (hint) parts.push(hint);
+    }
+    if (ctx.mode || !ctx.tone) {
+      parts.push(REWRITE_MODE_INSTRUCTIONS[ctx.mode ?? RewriteMode.Improve]);
+    }
     const system =
-      `Rewrite the user's draft message into a ${ctx.tone} tone. ` +
+      `${parts.join(' ')} ` +
       `Keep the original intent. ${this.rewriteLanguageInstruction(ctx.lang)} ` +
       `Respond with ONLY the rewritten message text, no quotes or preamble.`;
     return { system, user: `Draft: ${ctx.text}` };

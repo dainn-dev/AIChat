@@ -1,7 +1,8 @@
-import { ContextBuilder, ReplyContext } from './context-builder';
+import { ContextBuilder, ReplyContext, TONE_HINTS } from './context-builder';
 import { Tone } from '../enums/tone.enum';
 import { MessageSender } from '../enums/source.enum';
 import { OutputLang } from '../enums/output-lang.enum';
+import { RewriteMode } from '../enums/rewrite-mode.enum';
 
 /**
  * Output-language instruction (Android Phase 0): the keyboard's EN/VI toggle
@@ -119,5 +120,50 @@ describe('ContextBuilder language instructions', () => {
     const { system } = builder.buildReplyPrompt(base);
     expect(system).toContain('most recent message(s) from "them"');
     expect(system).toContain('prefer a safe reply');
+  });
+});
+
+describe('ContextBuilder rewrite prompt (tones and modes)', () => {
+  const builder = new ContextBuilder();
+
+  it('keeps the tone-only rewrite prompt unchanged', () => {
+    const p = builder.buildRewritePrompt({ text: 'ok', tone: Tone.Friendly });
+    expect(p.system).toContain(
+      "Rewrite the user's draft message into a Friendly tone.",
+    );
+  });
+
+  it('rewrites shorter without a tone', () => {
+    const p = builder.buildRewritePrompt({
+      text: 'ok',
+      mode: RewriteMode.Shorten,
+    });
+    expect(p.system).toContain(
+      'noticeably shorter while keeping every key point',
+    );
+    expect(p.system).not.toContain(' tone.');
+  });
+
+  it('treats no tone and no mode as improve', () => {
+    const p = builder.buildRewritePrompt({ text: 'ok' });
+    expect(p.system).toContain('clearer and more natural');
+  });
+
+  it('expands with a bounded length', () => {
+    const p = builder.buildRewritePrompt({
+      text: 'ok',
+      mode: RewriteMode.Expand,
+    });
+    expect(p.system).toContain('at most about twice as long');
+  });
+
+  it('adds the formal hint', () => {
+    const p = builder.buildRewritePrompt({ text: 'ok', tone: Tone.Formal });
+    expect(p.system).toContain(TONE_HINTS[Tone.Formal]);
+  });
+
+  it('adds the casual hint', () => {
+    const p = builder.buildRewritePrompt({ text: 'ok', tone: Tone.Casual });
+    expect(p.system).toContain(TONE_HINTS[Tone.Casual]);
   });
 });

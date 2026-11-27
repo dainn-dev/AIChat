@@ -9,4 +9,6 @@ export enum Tone {
   Flirty = 'Flirty',
   Professional = 'Professional',
   Mature = 'Mature',
+  Formal = 'Formal',
+  Casual = 'Casual',
 }
