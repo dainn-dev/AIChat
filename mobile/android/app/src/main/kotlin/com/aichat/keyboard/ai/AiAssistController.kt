@@ -21,6 +21,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.InterruptedIOException
 
+/** How an API error is shown to the user; shared by the assistant and the chat. */
+internal fun ApiError.toAiFailure(): AiFailure = when (this) {
+    is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
+    is ApiError.QuotaExceeded -> AiFailure.QUOTA
+    is ApiError.Network -> if (cause is InterruptedIOException) AiFailure.TIMEOUT else AiFailure.NETWORK
+    else -> AiFailure.SERVER
+}
+
 /** What the AI button can do with the text in the focused field. */
 sealed interface AiAction {
     data class Rewrite(val tone: Tone) : AiAction
@@ -101,6 +109,9 @@ sealed interface AiAssistState {
 
     /** [AiAction.FixGrammar] found nothing to fix; the field was not touched. */
     data object NoIssues : AiAssistState
+
+    /** The AI chat ([AiChatController]) is open; the thread lives in that controller. */
+    data object Chatting : AiAssistState
 
     /**
      * Reply flow: suggested replies; picking one fills the field. [stickerTags]: stickers that fit the chat
@@ -223,6 +234,8 @@ class AiAssistController(
      * over-long clip is reported as too long and never sent truncated.
      */
     private val copiedLongText: suspend () -> String? = { null },
+    /** Runs on [reset], e.g. to stop the chat. */
+    private val onReset: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<AiAssistState>(AiAssistState.Closed)
     val state: StateFlow<AiAssistState> = _state.asStateFlow()
@@ -387,7 +400,7 @@ class AiAssistController(
     fun dismissMessage() {
         val s = _state.value
         if (s is AiAssistState.Done || s is AiAssistState.Result || s is AiAssistState.NoIssues || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
-            s is AiAssistState.Submenu
+            s is AiAssistState.Submenu || s is AiAssistState.Chatting
         ) {
             _state.value = AiAssistState.Ready
         }
@@ -519,8 +532,14 @@ class AiAssistController(
         }
     }
 
+    /** Opens the AI chat from the chips. */
+    fun openChat() {
+        if (_state.value == AiAssistState.Ready) _state.value = AiAssistState.Chatting
+    }
+
     /** Cancels any request and closes the chips (new field, keyboard hidden). */
     fun reset() {
+        onReset()
         job?.cancel()
         job = null
         cancelTranslation()
@@ -608,12 +627,7 @@ class AiAssistController(
         return null
     }
 
-    private fun ApiError.toFailure(): AiFailure = when (this) {
-        is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
-        is ApiError.QuotaExceeded -> AiFailure.QUOTA
-        is ApiError.Network -> if (cause is InterruptedIOException) AiFailure.TIMEOUT else AiFailure.NETWORK
-        else -> AiFailure.SERVER
-    }
+    private fun ApiError.toFailure(): AiFailure = toAiFailure()
 
     companion object {
         /** `@MaxLength(2000)` on the backend's rewrite and translate DTOs. */

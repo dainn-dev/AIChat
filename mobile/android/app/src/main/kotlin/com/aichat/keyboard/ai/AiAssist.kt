@@ -13,6 +13,8 @@ import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.error.errorOrNull
 import com.aichat.keyboard.core.network.error.map
+import com.aichat.keyboard.core.network.model.KeyboardChatMessage
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
 import com.aichat.keyboard.core.network.model.KeyboardComposeRequest
 import com.aichat.keyboard.core.network.model.KeyboardProofreadRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
@@ -51,29 +53,53 @@ object AiAssist {
             controller ?: create(context.applicationContext).also { controller = it }
         }
 
+    @Volatile
+    private var chat: AiChatController? = null
+
+    fun chat(context: Context): AiChatController =
+        chat ?: synchronized(this) {
+            chat ?: createChat(context.applicationContext).also { chat = it }
+        }
+
     /** New field or keyboard closed: a result must never land in a different field. */
     fun onFieldChanged() {
         controller?.reset()
     }
 
+    private fun createChat(appContext: Context): AiChatController {
+        val editorInstance by appContext.editorInstance()
+        val keyboardManager by appContext.keyboardManager()
+        return AiChatController(
+            backend = backend(appContext),
+            editor = ImeAiEditorPort(editorInstance, keyboardManager),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            isIncognito = { keyboardManager.activeState.isIncognitoMode },
+        )
+    }
+
+    private fun backend(appContext: Context): AiChatTextBackend {
+        val keyboardManager by appContext.keyboardManager()
+        val subtypeManager by appContext.subtypeManager()
+        return AiChatTextBackend(
+            client = AiChat.client(appContext),
+            // Incognito keyboard (private fields / incognito mode): the backend must not store the chat.
+            isIncognito = { keyboardManager.activeState.isIncognitoMode },
+            keyboardLang = {
+                when (subtypeManager.activeSubtype.primaryLocale.language) {
+                    "vi" -> OutputLang.VI
+                    "en" -> OutputLang.EN
+                    else -> null
+                }
+            },
+        )
+    }
+
     private fun create(appContext: Context): AiAssistController {
         val editorInstance by appContext.editorInstance()
         val keyboardManager by appContext.keyboardManager()
-        val subtypeManager by appContext.subtypeManager()
         val clipboard = ClipboardConversationProvider(appContext)
         return AiAssistController(
-            backend = AiChatTextBackend(
-                client = AiChat.client(appContext),
-                // Incognito keyboard (private fields / incognito mode): the backend must not store the chat.
-                isIncognito = { keyboardManager.activeState.isIncognitoMode },
-                keyboardLang = {
-                    when (subtypeManager.activeSubtype.primaryLocale.language) {
-                        "vi" -> OutputLang.VI
-                        "en" -> OutputLang.EN
-                        else -> null
-                    }
-                },
-            ),
+            backend = backend(appContext),
             editor = ImeAiEditorPort(editorInstance, keyboardManager),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             // Order matters: the first provider that finds the chat wins.
@@ -91,17 +117,18 @@ object AiAssist {
             // Uncapped: any cut (even at limit + 1) could be undone by a re-trim or a surrogate-safe cut and let a
             // truncated clip through; the controller measures the whole text and fails as too long.
             copiedLongText = { clipboard.copiedText(Int.MAX_VALUE) },
+            onReset = { chat(appContext).onClosed() },
         )
     }
 }
 
-/** Rewrite and translate through the backend's keyboard endpoints (`/v1/keyboard/rewrite|translate`). */
+/** Rewrite, translate and chat through the backend's keyboard endpoints (`/v1/keyboard/rewrite|translate`). */
 internal class AiChatTextBackend(
     private val client: AiChatClient,
     private val isIncognito: () -> Boolean,
     /** The keyboard's language (EN or VI), or null for another one: summaries then follow the text's language. */
     private val keyboardLang: () -> OutputLang? = { null },
-) : AiTextBackend {
+) : AiTextBackend, AiChatBackend {
     override suspend fun reply(conversation: CapturedConversation, tone: Tone): ApiResult<ReplySuggestions> {
         val request = KeyboardReplyRequest(
             conversation = conversation.messages,
@@ -138,6 +165,13 @@ internal class AiChatTextBackend(
             is AiAction.Reply -> error("Reply is not a text transform")
         }
         result.errorOrNull()?.let { Log.w(TAG, "${action::class.simpleName} failed: ${it.logSummary()}") }
+        return result
+    }
+
+    override suspend fun chat(turns: List<KeyboardChatMessage>): ApiResult<String> {
+        // `lang` omitted: the model answers in the language of the question.
+        val result = client.chat(KeyboardChatRequest(messages = turns)).map { it.text }
+        result.errorOrNull()?.let { Log.w(TAG, "Chat failed: ${it.logSummary()}") }
         return result
     }
 

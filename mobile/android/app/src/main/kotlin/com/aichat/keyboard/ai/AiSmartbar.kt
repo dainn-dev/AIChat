@@ -139,6 +139,8 @@ fun RowScope.AiSmartbarPanel(controller: AiAssistController) {
             is AiAssistState.Translating -> TranslatePanel(controller, s)
             is AiAssistState.Suggestions -> SuggestionPanel(controller, s.replies, s.stickerTags, s.tone)
             is AiAssistState.Result -> ResultPanel(controller, s.text)
+            AiAssistState.Chatting ->
+                AiChatPanel(AiAssist.chat(LocalContext.current), onBack = { controller.dismissMessage() })
             is AiAssistState.Loading -> {
                 CircularProgressIndicator(
                     modifier = Modifier.padding(horizontal = 8.dp).size(18.dp),
@@ -194,6 +196,7 @@ private fun ActionChips(controller: AiAssistController) {
         item { Chip(R.string.aichat__ai__tone_menu) { controller.openMenu(AiMenu.TONE) } }
         item { Chip(R.string.aichat__ai__compose) { controller.run(AiAction.Compose) } }
         item { Chip(R.string.aichat__ai__summarize) { controller.summarize() } }
+        item { Chip(R.string.aichat__ai__ask_ai) { controller.openChat() } }
         items(TranslateChips) { (action, label) ->
             Chip(label) { controller.run(action) }
         }

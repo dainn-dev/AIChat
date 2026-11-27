@@ -18,6 +18,15 @@ class AiSmartbarLayoutTest {
     }
 
     @Test
+    fun `chat uses the tall bar`() {
+        assertEquals(
+            AiSmartbarLayout.SUGGESTION_ROWS,
+            AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.Chatting),
+        )
+        assertEquals(1, AiSmartbarLayout.mainRowCount(suggestionsOnly = false, state = AiAssistState.Chatting))
+    }
+
+    @Test
     fun `live translation keeps two rows whatever its preview, so the bar does not jump while typing`() {
         listOf(
             TranslatePreview.Idle,

@@ -187,6 +187,10 @@
     <string name="aichat__ai__summarize">Tóm tắt</string>
     <string name="aichat__ai__insert">Chèn</string>
     <string name="aichat__ai__ask_ai">Hỏi AI</string>
+    <string name="aichat__ai__chat_send">Gửi cho AI</string>
+    <string name="aichat__ai__chat_clear">Cuộc trò chuyện mới</string>
+    <string name="aichat__ai__chat_hint">Gõ câu hỏi vào ô nhập rồi bấm Gửi cho AI</string>
+    <string name="aichat__ai__retry">Thử lại</string>
     <string name="aichat__ai__rewrite_improve">Hay hơn</string>
     <string name="aichat__ai__rewrite_shorten">Ngắn gọn</string>
     <string name="aichat__ai__rewrite_expand">Chi tiết hơn</string>

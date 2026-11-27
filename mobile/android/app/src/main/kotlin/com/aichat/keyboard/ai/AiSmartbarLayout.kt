@@ -39,6 +39,8 @@ object AiSmartbarLayout {
         state is AiAssistState.Suggestions -> SUGGESTION_ROWS
         // A summary is several lines: chips on top, the scrollable text below.
         state is AiAssistState.Result -> SUGGESTION_ROWS
+        // The chat thread scrolls below one row of chips.
+        state is AiAssistState.Chatting -> SUGGESTION_ROWS
         state is AiAssistState.Loading && state.fromSuggestions -> SUGGESTION_ROWS
         state is AiAssistState.Failed -> MESSAGE_ROWS
         // A copied message (a whole chat message) and its translation get the tall bar, like reply suggestions.

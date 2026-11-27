@@ -195,6 +195,10 @@
     <string name="aichat__ai__summarize">Summarize</string>
     <string name="aichat__ai__insert">Insert</string>
     <string name="aichat__ai__ask_ai">Ask AI</string>
+    <string name="aichat__ai__chat_send">Send to AI</string>
+    <string name="aichat__ai__chat_clear">New chat</string>
+    <string name="aichat__ai__chat_hint">Type your question in the text box, then tap Send to AI</string>
+    <string name="aichat__ai__retry">Retry</string>
     <string name="aichat__ai__rewrite_improve">Improve</string>
     <string name="aichat__ai__rewrite_shorten">Shorter</string>
     <string name="aichat__ai__rewrite_expand">Longer</string>
