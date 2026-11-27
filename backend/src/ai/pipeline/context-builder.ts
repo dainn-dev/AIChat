@@ -62,6 +62,9 @@ export interface TranslateContext {
   sourceLang?: string;
 }
 
+/** Any `<text>` / `</text>` tag, including whitespace and attribute variants. */
+const TEXT_TAG_PATTERN = /<\s*\/?\s*text\b[^>]*>/gi;
+
 export interface ProofreadContext {
   text: string;
 }
@@ -178,7 +181,14 @@ export class ContextBuilder {
    * cannot close the delimiter and smuggle instructions.
    */
   delimit(text: string): string {
-    return `<text>\n${text.replace(/<\/?text>/gi, '')}\n</text>`;
+    // Strip to a fixed point: removing one tag can splice its neighbours into a
+    // fresh one (e.g. `<</text>/text>`).
+    let clean = text;
+    for (let prev = ''; prev !== clean; ) {
+      prev = clean;
+      clean = clean.replace(TEXT_TAG_PATTERN, '');
+    }
+    return `<text>\n${clean}\n</text>`;
   }
 
   /**
