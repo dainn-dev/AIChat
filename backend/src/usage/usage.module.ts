@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SpendCounter } from './entities/spend-counter.entity';
 import { UsageCounter } from './entities/usage-counter.entity';
+import { CreditsService } from './credits.service';
 import { UsageService } from './usage.service';
 
 /**
@@ -11,7 +12,7 @@ import { UsageService } from './usage.service';
  */
 @Module({
   imports: [TypeOrmModule.forFeature([UsageCounter, SpendCounter])],
-  providers: [UsageService],
-  exports: [UsageService],
+  providers: [UsageService, CreditsService],
+  exports: [UsageService, CreditsService],
 })
 export class UsageModule {}

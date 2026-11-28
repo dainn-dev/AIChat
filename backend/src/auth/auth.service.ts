@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -147,6 +148,40 @@ export class AuthService {
       await this.sessions.save(session);
     }
     // Idempotent: unknown/already-revoked tokens still resolve to a 204.
+  }
+
+  /**
+   * `POST /me/delete-account` (Google Play account-deletion requirement): after
+   * the password check, one bounded transaction deletes the user row, which
+   * cascades to sessions, conversations + messages, screenshots, memories,
+   * AI request logs and credits. Usage/spend counters have no FK and are
+   * deleted explicitly. Payment orders keep a NULL user (accounting).
+   * Wrong password → 403 `INVALID_PASSWORD` (not 401, which clients treat as
+   * an expired session).
+   */
+  async deleteAccount(userId: string, password: string): Promise<void> {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException('User no longer exists.');
+    }
+    if (!(await bcrypt.compare(password, user.passwordHash))) {
+      throw new ForbiddenException({
+        code: 'INVALID_PASSWORD',
+        message: 'The password is not correct.',
+      });
+    }
+    await retryOnceOnDeadlock(() =>
+      this.users.manager.transaction(async (manager) => {
+        await this.erasure.applyPurgeTimeouts(manager);
+        await manager.query(`DELETE FROM usage_counters WHERE user_id = $1`, [
+          userId,
+        ]);
+        await manager.query(`DELETE FROM spend_counters WHERE user_id = $1`, [
+          userId,
+        ]);
+        await manager.query(`DELETE FROM users WHERE id = $1`, [userId]);
+      }),
+    );
   }
 
   /** Backs `GET /me`: current user + tier + today's usage against limits. */

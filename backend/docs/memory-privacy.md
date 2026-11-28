@@ -182,6 +182,34 @@ erased by memory/conversation deletion or by opt-out; it leaves the model only
 when the model is retrained without it. Details, safeguards and open items in
 `docs/model-training.md`.
 
+### 1.3 Anonymous app telemetry — IMPLEMENTED (needs legal review)
+
+The Android app sends chat-reader outcomes per chat app, failed AI calls and
+crash stacks (class names and frames only) to `POST /v1/telemetry/events`,
+only while the AI assistant and its "anonymous reports" switch are on. Events
+use a random install id, not the account, contain no message or contact text,
+and are forwarded to PostHog/Sentry without being stored by us. Turning the
+switch off drops queued events and resets the install id. Contract and field
+rules: `docs/telemetry-api.md`. Open item: confirm the disclosure wording
+and whether "on by default once the AI is on" is acceptable per jurisdiction.
+
+### 1.4 Account deletion and AI content reports — IMPLEMENTED
+
+- `POST /me/delete-account` (password required; wrong password → `403
+  INVALID_PASSWORD`) deletes the user row in one bounded transaction. The FKs
+  cascade to sessions, conversations + messages, screenshots, memories (and
+  `memory_sources`), `memory_extractions`, `ai_requests`, credit balance and
+  ledger, and AI content reports; `usage_counters` / `spend_counters` have no FK
+  and are deleted explicitly. `payment_orders` keep a NULL `user_id`
+  (accounting). Not covered: data already exported for or used in model
+  training (§1.2), and a usage-counter row a still-valid access token could
+  recreate within its lifetime (metadata only).
+- Web route for Play: `GET /legal/delete-account`; privacy policy:
+  `GET /legal/privacy` (`src/legal/privacy-policy.ts`, DRAFT, contact email to
+  fill in).
+- `POST /v1/ai/reports` stores the AI output a user flagged
+  (`ai_content_reports`, ≤ 4000 chars, deleted with the account) for review.
+
 ## 2. Sensitive-category filter / redaction (§5.7) — IMPLEMENTED (defaults)
 
 Applied at extraction (MS-4), before anything is embedded or stored

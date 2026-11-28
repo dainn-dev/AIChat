@@ -7,4 +7,6 @@ export interface UsageSummary {
   replies_limit: number | null;
   screenshots_used: number;
   screenshots_limit: number | null;
+  /** Prepaid credits left; spent one per call once the daily quota is used. */
+  credits: number;
 }

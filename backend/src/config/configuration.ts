@@ -1,3 +1,6 @@
+import { LlmPricing, parseModelPrices } from '../ai/logging/llm-pricing';
+import { CreditPack, parseCreditPacks } from '../payments/credit-packs';
+
 /**
  * Typed application configuration, loaded from validated environment variables.
  * Access via `ConfigService.get('<namespace>')`.
@@ -53,6 +56,25 @@ export interface UsageConfig {
 }
 
 /**
+ * Prepaid credits sold by VietQR bank transfer through payOS
+ * (docs/credits-api.md). `provider` resolves to `payos` when all three payOS
+ * keys are set, else `stub` outside production (local/tests) and `disabled`
+ * in production, so a misconfigured server never hands out fake checkouts.
+ */
+export interface PaymentsConfig {
+  provider: 'payos' | 'stub' | 'disabled';
+  payosClientId?: string;
+  payosApiKey?: string;
+  payosChecksumKey?: string;
+  payosBaseUrl: string;
+  /** Where payOS sends the browser after paying / cancelling. */
+  returnUrl: string;
+  cancelUrl: string;
+  orderTtlMinutes: number;
+  packs: CreditPack[];
+}
+
+/**
  * LLM provider configuration. Per epic Decision #1 the default is the
  * OpenAI-compatible provider: with `apiKey` set and no explicit `LLM_PROVIDER`,
  * `provider` resolves to `openai`; keyless (local/test) it stays the
@@ -68,6 +90,13 @@ export interface LlmConfig {
   baseUrl?: string;
   requestTimeoutMs: number;
   maxRepairRetries: number;
+  /**
+   * USD per 1M tokens used to estimate each call's cost for `ai_requests` and
+   * the daily spend cap. `default` (`LLM_PRICE_INPUT_USD_PER_1M` /
+   * `LLM_PRICE_OUTPUT_USD_PER_1M`, gpt-4o-mini list prices) applies to any
+   * model not matched by a `LLM_MODEL_PRICES` prefix. The stub costs 0.
+   */
+  pricing: LlmPricing;
 }
 
 /**
@@ -149,6 +178,19 @@ const toFloat = (value: string | undefined, fallback: number): number => {
 };
 
 /**
+ * Parse a USD-per-1M-token price. Unlike {@link toFloat}, a set-but-invalid
+ * value throws: a typo must not silently fall back and under-bill the cap.
+ */
+const toPrice = (value: string | undefined, fallback: number): number => {
+  if (value === undefined || value.trim() === '') return fallback;
+  const n = Number(value.trim());
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`Invalid LLM price "${value}" (USD per 1M tokens, >= 0)`);
+  }
+  return n;
+};
+
+/**
  * Parse an optional USD spend cap (e.g. "20" or "20.50") into micro-USD.
  * An unset/blank/`unlimited`/`0` value disables the cap (returns `null`).
  */
@@ -215,6 +257,39 @@ export default () => ({
       ),
     },
   } satisfies UsageConfig,
+  payments: (() => {
+    const payosClientId = process.env.PAYOS_CLIENT_ID?.trim() || undefined;
+    const payosApiKey = process.env.PAYOS_API_KEY?.trim() || undefined;
+    const payosChecksumKey =
+      process.env.PAYOS_CHECKSUM_KEY?.trim() || undefined;
+    const configured = Boolean(
+      payosClientId && payosApiKey && payosChecksumKey,
+    );
+    const publicBase = (
+      process.env.PUBLIC_BASE_URL?.trim() || 'http://localhost:3000'
+    ).replace(/\/+$/, '');
+    return {
+      provider: configured
+        ? 'payos'
+        : process.env.NODE_ENV === 'production'
+          ? 'disabled'
+          : 'stub',
+      payosClientId,
+      payosApiKey,
+      payosChecksumKey,
+      payosBaseUrl: (
+        process.env.PAYOS_BASE_URL?.trim() || 'https://api-merchant.payos.vn'
+      ).replace(/\/+$/, ''),
+      returnUrl:
+        process.env.PAYMENTS_RETURN_URL?.trim() ||
+        `${publicBase}/v1/payments/return`,
+      cancelUrl:
+        process.env.PAYMENTS_CANCEL_URL?.trim() ||
+        `${publicBase}/v1/payments/cancel`,
+      orderTtlMinutes: toInt(process.env.PAYMENTS_ORDER_TTL_MINUTES, 15),
+      packs: parseCreditPacks(process.env.CREDIT_PACKS),
+    } satisfies PaymentsConfig;
+  })(),
   llm: {
     // Decision #1: default to the OpenAI-compatible provider when a key is
     // available, else the keyless deterministic stub (local/test). An explicit
@@ -230,6 +305,13 @@ export default () => ({
       10,
     ),
     maxRepairRetries: parseInt(process.env.LLM_MAX_REPAIR_RETRIES ?? '1', 10),
+    pricing: {
+      default: {
+        inputUsdPer1M: toPrice(process.env.LLM_PRICE_INPUT_USD_PER_1M, 0.15),
+        outputUsdPer1M: toPrice(process.env.LLM_PRICE_OUTPUT_USD_PER_1M, 0.6),
+      },
+      models: parseModelPrices(process.env.LLM_MODEL_PRICES),
+    },
   } satisfies LlmConfig,
   embedding: {
     // Mirrors the LLM provider resolution: `openai` when a key is present

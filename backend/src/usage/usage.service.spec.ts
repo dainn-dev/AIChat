@@ -4,6 +4,7 @@ import { UsageConfig } from '../config/configuration';
 import { QuotaExceededException } from './exceptions/quota-exceeded.exception';
 import { SpendCapExceededException } from './exceptions/spend-cap-exceeded.exception';
 import { Tier, UsageMetric } from './usage.constants';
+import { CreditsService } from './credits.service';
 import { UsageService, utcDateKey } from './usage.service';
 
 const USAGE_CONFIG: UsageConfig = {
@@ -31,14 +32,24 @@ describe('utcDateKey', () => {
 describe('UsageService', () => {
   let service: UsageService;
   let query: jest.Mock;
+  let credits: { consume: jest.Mock; refund: jest.Mock; balance: jest.Mock };
 
   beforeEach(() => {
     query = jest.fn();
+    credits = {
+      consume: jest.fn().mockResolvedValue(false),
+      refund: jest.fn().mockResolvedValue(undefined),
+      balance: jest.fn().mockResolvedValue(0),
+    };
     const dataSource = { query } as unknown as DataSource;
     const config = {
       getOrThrow: jest.fn().mockReturnValue(USAGE_CONFIG),
     } as unknown as ConfigService;
-    service = new UsageService(dataSource, config);
+    service = new UsageService(
+      dataSource,
+      config,
+      credits as unknown as CreditsService,
+    );
   });
 
   describe('reserve', () => {
@@ -56,12 +67,30 @@ describe('UsageService', () => {
       expect(params).toEqual(['user-1', 'reply', '2026-06-14', 20]);
     });
 
-    it('rejects when the conditional update returns no row (limit reached)', async () => {
+    it('rejects when the limit is reached and there are no credits', async () => {
       query.mockResolvedValue([]);
 
       await expect(
         service.reserve('user-1', Tier.Free, UsageMetric.Reply, now),
       ).rejects.toBeInstanceOf(QuotaExceededException);
+      expect(credits.consume).toHaveBeenCalledWith('user-1', 'reply');
+    });
+
+    it('spends a credit once the free daily quota is used up', async () => {
+      query.mockResolvedValue([]);
+      credits.consume.mockResolvedValue(true);
+
+      await expect(
+        service.reserve('user-1', Tier.Free, UsageMetric.Reply, now),
+      ).resolves.toBe('credit');
+    });
+
+    it('uses the free quota first and never touches credits while it lasts', async () => {
+      query.mockResolvedValue([{ count: 3 }]);
+      await expect(
+        service.reserve('user-1', Tier.Free, UsageMetric.Reply, now),
+      ).resolves.toBe('daily');
+      expect(credits.consume).not.toHaveBeenCalled();
     });
 
     it('does not apply a guard for an unlimited (Pro) tier', async () => {
@@ -74,7 +103,7 @@ describe('UsageService', () => {
       expect(params).toEqual(['user-1', 'reply', '2026-06-14']);
     });
 
-    it('rejects a non-positive limit without touching the database', async () => {
+    it('with a non-positive limit, only a credit can pay (no daily counter)', async () => {
       const config = {
         getOrThrow: jest.fn().mockReturnValue({
           ...USAGE_CONFIG,
@@ -84,12 +113,18 @@ describe('UsageService', () => {
       const disabled = new UsageService(
         { query } as unknown as DataSource,
         config,
+        credits as unknown as CreditsService,
       );
 
       await expect(
         disabled.reserve('user-1', Tier.Free, UsageMetric.Reply, now),
       ).rejects.toBeInstanceOf(QuotaExceededException);
       expect(query).not.toHaveBeenCalled();
+
+      credits.consume.mockResolvedValueOnce(true);
+      await expect(
+        disabled.reserve('user-1', Tier.Free, UsageMetric.Reply, now),
+      ).resolves.toBe('credit');
     });
   });
 
@@ -150,6 +185,26 @@ describe('UsageService', () => {
       expect(query.mock.calls[1][0]).toContain('GREATEST(count - 1, 0)');
     });
 
+    it('refunds the credit, not the daily counter, when credit-paid work fails', async () => {
+      query.mockResolvedValue([]);
+      credits.consume.mockResolvedValue(true);
+      const boom = new Error('LLM upstream 502');
+
+      await expect(
+        service.runWithQuota(
+          'user-1',
+          Tier.Free,
+          UsageMetric.Reply,
+          () => Promise.reject(boom),
+          now,
+        ),
+      ).rejects.toBe(boom);
+
+      expect(credits.refund).toHaveBeenCalledWith('user-1', 'reply');
+      // Only the reserve query: no GREATEST(count - 1) release.
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+
     it('does not run the work when the reservation is rejected', async () => {
       query.mockResolvedValue([]);
       const work = jest.fn();
@@ -158,6 +213,31 @@ describe('UsageService', () => {
         service.runWithQuota('user-1', Tier.Free, UsageMetric.Reply, work, now),
       ).rejects.toBeInstanceOf(QuotaExceededException);
       expect(work).not.toHaveBeenCalled();
+    });
+
+    it('rejects a Pro user at the spend cap before reserving or running work', async () => {
+      query.mockResolvedValueOnce([{ spent_micro_usd: '20000000' }]);
+      const work = jest.fn();
+
+      await expect(
+        service.runWithQuota('user-1', Tier.Pro, UsageMetric.Reply, work, now),
+      ).rejects.toBeInstanceOf(SpendCapExceededException);
+      expect(work).not.toHaveBeenCalled();
+      // Only the spend read: no quota slot was taken.
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query.mock.calls[0][0]).toContain('FROM spend_counters');
+    });
+
+    it('lets a Pro user under the cap through to reserve and work', async () => {
+      query
+        .mockResolvedValueOnce([{ spent_micro_usd: '19999999' }])
+        .mockResolvedValueOnce([{ count: 1 }]);
+      const work = jest.fn().mockResolvedValue('ok');
+
+      await expect(
+        service.runWithQuota('user-1', Tier.Pro, UsageMetric.Reply, work, now),
+      ).resolves.toBe('ok');
+      expect(query.mock.calls[1][0]).toContain('INSERT INTO usage_counters');
     });
   });
 
@@ -213,6 +293,7 @@ describe('UsageService', () => {
         replies_limit: 20,
         screenshots_used: 0,
         screenshots_limit: 5,
+        credits: 0,
       });
     });
 
@@ -229,6 +310,7 @@ describe('UsageService', () => {
         replies_limit: null,
         screenshots_used: 12,
         screenshots_limit: null,
+        credits: 0,
       });
     });
   });

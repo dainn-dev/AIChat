@@ -6,7 +6,11 @@ import { TierLimits, UsageConfig } from '../config/configuration';
 import { UsageSummary } from './dto/usage-summary';
 import { QuotaExceededException } from './exceptions/quota-exceeded.exception';
 import { SpendCapExceededException } from './exceptions/spend-cap-exceeded.exception';
+import { CreditsService } from './credits.service';
 import { Tier, UsageMetric } from './usage.constants';
+
+/** What {@link UsageService.reserve} claimed: a free daily slot or a credit. */
+export type Reservation = 'daily' | 'credit';
 
 /** Returns today's date as a UTC `YYYY-MM-DD` string used to key counters. */
 export function utcDateKey(now: Date = new Date()): string {
@@ -41,6 +45,7 @@ export class UsageService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly config: ConfigService,
+    private readonly credits: CreditsService,
   ) {}
 
   private limitsFor(tier: Tier): TierLimits {
@@ -56,22 +61,24 @@ export class UsageService {
   }
 
   /**
-   * Atomically claim one unit of `metric` for today, enforcing the tier limit.
-   * Throws {@link QuotaExceededException} if the limit is already reached.
-   * No-op for unlimited tiers (count is still advanced for reporting).
+   * Atomically claim one unit of `metric`: a slot of today's free quota
+   * first, else one prepaid credit (docs/credits-api.md). Throws
+   * {@link QuotaExceededException} when both are used up. Unlimited tiers
+   * always get a daily slot (the count still advances for reporting).
+   * Returns what was claimed, for {@link release}.
    */
   async reserve(
     userId: string,
     tier: Tier,
     metric: UsageMetric,
     now: Date = new Date(),
-  ): Promise<void> {
+  ): Promise<Reservation> {
     const limit = this.limitForMetric(tier, metric);
     const date = utcDateKey(now);
 
-    // A non-positive limit means the action is disabled entirely.
+    // A non-positive limit means no free quota at all: credits only.
     if (limit !== null && limit <= 0) {
-      throw new QuotaExceededException(metric, limit);
+      return this.reserveCredit(userId, metric, limit);
     }
 
     // Conditional atomic increment. On a fresh day the INSERT seeds count=1;
@@ -94,8 +101,19 @@ export class UsageService {
 
     if (rows.length === 0) {
       // limit is finite here (unlimited path always returns a row).
-      throw new QuotaExceededException(metric, limit as number);
+      return this.reserveCredit(userId, metric, limit as number);
     }
+    return 'daily';
+  }
+
+  /** The free quota is used up: spend a prepaid credit, if any. */
+  private async reserveCredit(
+    userId: string,
+    metric: UsageMetric,
+    limit: number,
+  ): Promise<Reservation> {
+    if (await this.credits.consume(userId, metric)) return 'credit';
+    throw new QuotaExceededException(metric, limit);
   }
 
   /**
@@ -107,7 +125,11 @@ export class UsageService {
     userId: string,
     metric: UsageMetric,
     now: Date = new Date(),
+    reservation: Reservation = 'daily',
   ): Promise<void> {
+    if (reservation === 'credit') {
+      return this.credits.refund(userId, metric);
+    }
     const date = utcDateKey(now);
     try {
       await this.dataSource.query(
@@ -125,9 +147,11 @@ export class UsageService {
   }
 
   /**
-   * Reserve a slot, run `work`, and keep the reservation only if it succeeds.
-   * This is the integration point for the AI pipeline: limits are enforced
-   * before `work` runs and the counter nets to "incremented on success".
+   * Check the spend cap, reserve a slot, run `work`, and keep the reservation
+   * only if it succeeds. This is the integration point for the AI pipeline:
+   * limits are enforced before `work` runs and the counter nets to
+   * "incremented on success". The spend itself is added per provider call by
+   * `AiRequestLogger` via {@link recordSpend}.
    */
   async runWithQuota<T>(
     userId: string,
@@ -136,11 +160,13 @@ export class UsageService {
     work: () => Promise<T>,
     now: Date = new Date(),
   ): Promise<T> {
-    await this.reserve(userId, tier, metric, now);
+    // Before reserve(), so a capped user is not charged a quota slot either.
+    await this.assertUnderSpendCap(userId, tier, now);
+    const reservation = await this.reserve(userId, tier, metric, now);
     try {
       return await work();
     } catch (err) {
-      await this.release(userId, metric, now);
+      await this.release(userId, metric, now, reservation);
       throw err;
     }
   }
@@ -209,12 +235,15 @@ export class UsageService {
     now: Date = new Date(),
   ): Promise<UsageSummary> {
     const date = utcDateKey(now);
-    const rows: Array<{ metric: string; count: number }> =
-      await this.dataSource.query(
-        `SELECT metric, count FROM usage_counters
-          WHERE user_id = $1 AND usage_date = $2`,
-        [userId, date],
-      );
+    const [rows, credits]: [Array<{ metric: string; count: number }>, number] =
+      await Promise.all([
+        this.dataSource.query(
+          `SELECT metric, count FROM usage_counters
+            WHERE user_id = $1 AND usage_date = $2`,
+          [userId, date],
+        ),
+        this.credits.balance(userId),
+      ]);
 
     const used = (metric: UsageMetric): number =>
       rows.find((r) => r.metric === metric)?.count ?? 0;
@@ -225,6 +254,7 @@ export class UsageService {
       replies_limit: limits.repliesPerDay,
       screenshots_used: used(UsageMetric.Screenshot),
       screenshots_limit: limits.screenshotsPerDay,
+      credits,
     };
   }
 }

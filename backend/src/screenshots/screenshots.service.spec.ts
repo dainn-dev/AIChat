@@ -4,6 +4,7 @@ import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiSource, MessageSender } from '../ai/enums/source.enum';
 import { Tier } from '../common/tiers';
 import { QuotaExceededException } from '../usage/exceptions/quota-exceeded.exception';
+import { SpendCapExceededException } from '../usage/exceptions/spend-cap-exceeded.exception';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
 import { CreateScreenshotDto } from './dto/create-screenshot.dto';
@@ -22,7 +23,10 @@ const USAGE = {
 describe('ScreenshotsService', () => {
   let service: ScreenshotsService;
   let usage: jest.Mocked<
-    Pick<UsageService, 'runWithQuota' | 'getUsageSummary'>
+    Pick<
+      UsageService,
+      'runWithQuota' | 'getUsageSummary' | 'assertUnderSpendCap'
+    >
   >;
   let pipeline: jest.Mocked<Pick<AiPipelineService, 'analyze'>>;
   let dataSourceQuery: jest.Mock;
@@ -50,6 +54,7 @@ describe('ScreenshotsService', () => {
         (_u, _t, _m, work: () => Promise<unknown>) => work() as never,
       ),
       getUsageSummary: jest.fn().mockResolvedValue(USAGE),
+      assertUnderSpendCap: jest.fn().mockResolvedValue(undefined),
     };
     pipeline = { analyze: jest.fn() };
 
@@ -297,6 +302,21 @@ describe('ScreenshotsService', () => {
       await expect(
         service.analyze(USER, Tier.Free, 'missing'),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('does not call the LLM once the user is at the spend cap', async () => {
+      dataSourceQuery
+        .mockResolvedValueOnce([{ conversation_id: 'conv-1' }])
+        .mockResolvedValueOnce([{ sender: 'them', content: 'hi' }]);
+      usage.assertUnderSpendCap.mockRejectedValue(
+        new SpendCapExceededException(20_000_000),
+      );
+
+      await expect(
+        service.analyze(USER, Tier.Pro, 'shot-1'),
+      ).rejects.toBeInstanceOf(SpendCapExceededException);
+      expect(usage.assertUnderSpendCap).toHaveBeenCalledWith(USER, 'pro');
+      expect(pipeline.analyze).not.toHaveBeenCalled();
     });
   });
 });

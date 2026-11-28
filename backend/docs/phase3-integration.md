@@ -14,7 +14,8 @@
   { "error": { "code": "STRING_CODE", "message": "…", "details": { } } }
   ```
   Codes Phase-3 clients must handle: `UNAUTHORIZED` (401), validation (400),
-  `OCR_FAILED` (422), `QUOTA_EXCEEDED` (429), provider failure `502`.
+  `OCR_FAILED` (422), `SPEND_CAP_EXCEEDED` (402, daily spend cap, Pro),
+  `QUOTA_EXCEEDED` (429), provider failure `502`.
 - **Usage snapshot** (returned by `/me`, `/v1/share/analyze`, `/v1/keyboard/*`):
   ```json
   { "replies_used": 0, "replies_limit": 20, "screenshots_used": 1, "screenshots_limit": 5 }
@@ -89,6 +90,7 @@ Drive entirely off the responses above:
 | Situation | Backend signal | UX |
 |---|---|---|
 | Over daily limit | `429` `QUOTA_EXCEEDED` (`details.metric`, `details.limit`) | paywall / upgrade prompt |
+| Over daily spend cap (Pro) | `402` `SPEND_CAP_EXCEEDED` (`details.cap_usd`) | "try again tomorrow" |
 | Near/at limit | `usage.screenshots_used` vs `screenshots_limit` | counter, soft warning |
 | Blank/garbled OCR | `422` `OCR_FAILED` | "couldn't read this image" (no quota spent) |
 | Signed out | `401` `UNAUTHORIZED` | "Sign in via the app" |

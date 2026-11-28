@@ -28,7 +28,11 @@
     "training:export": "ts-node src/scripts/export-training-data.ts",
     "training:export:prod": "node dist/scripts/export-training-data.js",
     "training:finetune": "ts-node src/scripts/start-fine-tune.ts",
-    "training:finetune:prod": "node dist/scripts/start-fine-tune.js"
+    "training:finetune:prod": "node dist/scripts/start-fine-tune.js",
+    "spend:report": "ts-node src/scripts/spend-report.ts",
+    "spend:report:prod": "node dist/scripts/spend-report.js",
+    "credits:grant": "ts-node src/scripts/grant-credits.ts",
+    "credits:grant:prod": "node dist/scripts/grant-credits.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.665.0",

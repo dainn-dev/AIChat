@@ -13,11 +13,14 @@
   and quota attribution (clients need not send `source`; the server sets it).
 - **Quota:** metered against the **shared per-user daily counter** (the `reply`
   metric; Free = 20/day per DAI-118, Pro unlimited). When exhausted → `429`
-  `QUOTA_EXCEEDED`. The slot is reserved→released, so a downstream failure
+  `QUOTA_EXCEEDED`. Pro is bounded by a daily USD spend cap instead: once
+  reached → `402` `SPEND_CAP_EXCEEDED` (`details.cap_usd`) until the next UTC
+  day. The slot is reserved→released, so a downstream failure
   refunds it. Every response carries the live `usage` snapshot.
 - **Latency:** payloads are intentionally short; keep conversations trimmed.
 - **Errors:** common envelope `{ "error": { "code", "message", "details"? } }`
-  (400 validation, 401 unauthorized, 429 quota, 502 provider unavailable).
+  (400 validation, 401 unauthorized, 402 spend cap, 429 quota, 502 provider
+  unavailable).
 
 `usage` snapshot shape:
 ```json

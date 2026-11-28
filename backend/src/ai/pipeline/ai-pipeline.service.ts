@@ -367,6 +367,8 @@ export class AiPipelineService {
     result: LlmCompletionResult,
     status: 'degraded',
   ): Promise<void> {
+    // A status marker for a call `complete()` already recorded (and billed):
+    // zero tokens so the cost and token totals do not count that call twice.
     await this.requestLog.record({
       userId: ctx.userId,
       conversationId: ctx.conversationId,
@@ -374,8 +376,8 @@ export class AiPipelineService {
       source: ctx.source,
       provider: result.provider,
       model: result.model,
-      tokensIn: result.tokensIn,
-      tokensOut: result.tokensOut,
+      tokensIn: 0,
+      tokensOut: 0,
       latencyMs: 0,
       status,
       errorCode: 'OUTPUT_DEGRADED',

@@ -5,6 +5,7 @@ import { UsageConfig } from '../config/configuration';
 import { buildDataSourceOptions } from '../database/data-source-options';
 import { QuotaExceededException } from './exceptions/quota-exceeded.exception';
 import { Tier, UsageMetric } from './usage.constants';
+import { CreditsService } from './credits.service';
 import { UsageService } from './usage.service';
 
 /**
@@ -55,7 +56,11 @@ describeDb('UsageService (integration, real Postgres)', () => {
     const config = {
       getOrThrow: () => USAGE_CONFIG,
     } as unknown as ConfigService;
-    service = new UsageService(dataSource, config);
+    service = new UsageService(
+      dataSource,
+      config,
+      new CreditsService(dataSource),
+    );
   }, 30_000);
 
   afterAll(async () => {

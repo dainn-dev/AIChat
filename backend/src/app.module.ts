@@ -15,6 +15,10 @@ import { MemoryModule } from './memory/memory.module';
 import { ShareModule } from './share/share.module';
 import { MemoriesModule } from './memories/memories.module';
 import { ConversationsModule } from './conversations/conversations.module';
+import { TelemetryModule } from './telemetry/telemetry.module';
+import { PaymentsModule } from './payments/payments.module';
+import { LegalModule } from './legal/legal.module';
+import { AiReportsModule } from './ai/reports/ai-reports.module';
 
 @Module({
   imports: [
@@ -37,6 +41,10 @@ import { ConversationsModule } from './conversations/conversations.module';
     KeyboardModule,
     ScreenshotsModule,
     ShareModule,
+    TelemetryModule,
+    PaymentsModule,
+    LegalModule,
+    AiReportsModule,
   ],
 })
 export class AppModule {}
