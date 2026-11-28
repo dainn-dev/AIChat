@@ -13,6 +13,7 @@ import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.error.errorOrNull
 import com.aichat.keyboard.core.network.error.map
+import com.aichat.keyboard.core.network.model.AiContentReportRequest
 import com.aichat.keyboard.core.network.model.KeyboardCorrectRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
@@ -27,6 +28,7 @@ import com.aichat.keyboard.reply.ClipboardConversationProvider
 import com.aichat.keyboard.reply.ConversationCapturer
 import com.aichat.keyboard.core.network.model.KeyboardTranslateRequest
 import com.aichat.keyboard.sticker.suggest.StickerSuggestLogic
+import com.aichat.keyboard.telemetry.AiChatTelemetry
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.ime.editor.EditorInstance
@@ -70,10 +72,16 @@ object AiAssist {
             // Order matters: the first provider that finds the chat wins.
             capturer = ConversationCapturer(
                 listOf(
-                    AccessibilityConversationProvider(appContext),
+                    AccessibilityConversationProvider(appContext, onAttempt = AiChatTelemetry::onCaptureAttempt),
                     clipboard,
                 ),
             ),
+            onBackendFailure = AiChatTelemetry::onAiFailure,
+            reportContent = { report ->
+                AiChat.client(appContext).reportAiContent(
+                    AiContentReportRequest(surface = "keyboard", action = report.action.reportId(), content = report.content),
+                )
+            },
             // The translate button translates a message the user just copied, with the same checks (recent, plain
             // text, not a code or login, not the user's own draft) as replies to a copied message.
             copiedText = {
@@ -81,6 +89,16 @@ object AiAssist {
             },
         )
     }
+}
+
+/** The `action` id of `POST /v1/ai/reports`. */
+internal fun AiAction.reportId(): String = when (this) {
+    is AiAction.Reply -> "reply"
+    AiAction.Summarize -> "summarize"
+    is AiAction.Rewrite -> "rewrite"
+    is AiAction.Write -> "write"
+    AiAction.Correct -> "correct"
+    is AiAction.Translate -> "translate"
 }
 
 /** The backend's keyboard endpoints (`/v1/keyboard/reply|summarize|rewrite|correct|translate`). */

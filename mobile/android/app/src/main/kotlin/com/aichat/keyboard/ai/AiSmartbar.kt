@@ -5,6 +5,7 @@
 package com.aichat.keyboard.ai
 
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -140,6 +141,7 @@ fun RowScope.AiSmartbarPanel(controller: AiAssistController) {
                 Message(R.string.aichat__ai__done)
                 Chip(R.string.aichat__ai__undo, active = true) { controller.undo() }
                 Chip(R.string.aichat__ai__ok) { controller.dismissMessage() }
+                ReportChip(controller)
             }
             is AiAssistState.Failed -> {
                 Message(s.messageRes(), maxLines = AiSmartbarLayout.MESSAGE_MAX_LINES)
@@ -219,6 +221,7 @@ private fun RowScope.SuggestionPanel(controller: AiAssistController, replies: Li
                 items(ReplyTones) { (tone, label) ->
                     Chip(label) { controller.requestReplies(tone) }
                 }
+                item { ReportChip(controller) }
             }
             AiReplyStickerSuggestions(tags = stickerTags, height = rowHeight)
         }
@@ -271,6 +274,7 @@ private fun RowScope.SummaryPanel(controller: AiAssistController, summary: Conve
             item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
             item { InfoChip("❤️ $interest") }
             item { Chip(R.string.aichat__ai__suggest_replies) { controller.startReply() } }
+            item { ReportChip(controller) }
         }
         SnyggBox(
             elementName = FlorisImeUi.ClipboardFilterChip.elementName,
@@ -381,7 +385,12 @@ internal fun AiFailure.messageRes(): Int = when (this) {
     AiFailure.EMPTY_TEXT -> R.string.aichat__ai__error_empty
     AiFailure.TOO_LONG -> R.string.aichat__ai__error_too_long
     AiFailure.NOT_SIGNED_IN -> R.string.aichat__ai__error_not_signed_in
-    AiFailure.QUOTA -> R.string.aichat__ai__error_quota
+    // GitHub builds can sell credits; Play builds cannot (Play Billing policy), so they only say the limit is used.
+    AiFailure.QUOTA -> if (com.aichat.keyboard.distribution.Distribution.policy.directPayments) {
+        R.string.aichat__ai__error_quota_buy
+    } else {
+        R.string.aichat__ai__error_quota
+    }
     AiFailure.NETWORK -> R.string.aichat__ai__error_network
     AiFailure.TIMEOUT -> R.string.aichat__ai__error_timeout
     AiFailure.SERVER -> R.string.aichat__ai__error_server
@@ -406,4 +415,17 @@ internal fun keyboardString(@StringRes id: Int, vararg formatArgs: Any): String 
         context.createConfigurationContext(config).resources
     }
     return if (formatArgs.isEmpty()) resources.getString(id) else resources.getString(id, *formatArgs)
+}
+
+/**
+ * "Báo cáo": flags the AI output on screen as offensive or harmful (Google Play generative-AI policy) and closes it.
+ * A short toast confirms, since the panel goes away.
+ */
+@Composable
+private fun ReportChip(controller: AiAssistController) {
+    val context = LocalContext.current
+    val thanks = keyboardString(R.string.aichat__ai__report_sent)
+    Chip(R.string.aichat__ai__report) {
+        if (controller.reportContent()) Toast.makeText(context, thanks, Toast.LENGTH_SHORT).show()
+    }
 }

@@ -3,6 +3,7 @@ package com.aichat.keyboard.reply
 import com.aichat.keyboard.capture.CapturedNode
 import com.aichat.keyboard.capture.ChatWindowSnapshot
 import com.aichat.keyboard.capture.SnapshotOutcome
+import com.aichat.keyboard.reply.AccessibilityConversationProvider.Outcome
 import com.aichat.keyboard.core.network.model.MessageSender
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
@@ -113,5 +114,46 @@ class AccessibilityConversationProviderTest {
         val result = provider { awaitCancellation() }.capture()
 
         assertEquals(CaptureResult.Unavailable(UnavailableReason.NOTHING_FOUND), result)
+    }
+
+    @Test
+    fun `every read reports its app and outcome, without content`() = runTest {
+        val attempts = mutableListOf<AccessibilityAttempt>()
+        fun reporting(enabled: Boolean = true, source: suspend () -> SnapshotOutcome) = AccessibilityConversationProvider(
+            isServiceEnabled = { enabled },
+            snapshotSource = source,
+            onAttempt = { attempts += it },
+        )
+        val nodes = listOf(bubble("đi ăn không", 150, 700, 400), bubble("ok", 600, 1040, 520))
+
+        reporting(enabled = false) { SnapshotOutcome.NotRunning }.capture()
+        reporting { SnapshotOutcome.NotRunning }.capture()
+        reporting { SnapshotOutcome.Failed }.capture()
+        reporting { SnapshotOutcome.Snapshot(snapshot(emptyList())) }.capture()
+        reporting { SnapshotOutcome.Snapshot(snapshot(emptyList(), "com.example.reader")) }.capture()
+        reporting { SnapshotOutcome.Snapshot(snapshot(nodes)) }.capture()
+
+
+        assertEquals(
+            listOf(
+                AccessibilityAttempt(null, Outcome.NOT_ENABLED),
+                AccessibilityAttempt(null, Outcome.NOT_CONNECTED),
+                AccessibilityAttempt(null, Outcome.FAILED),
+                AccessibilityAttempt("com.zing.zalo", Outcome.NOTHING_FOUND),
+                AccessibilityAttempt("com.example.reader", Outcome.UNSUPPORTED_APP),
+                AccessibilityAttempt("com.zing.zalo", Outcome.FOUND, messages = 2),
+            ),
+            attempts,
+        )
+    }
+
+    @Test
+    fun `a throwing reporter never changes the capture`() = runTest {
+        val provider = AccessibilityConversationProvider(
+            isServiceEnabled = { true },
+            snapshotSource = { SnapshotOutcome.Failed },
+            onAttempt = { error("boom") },
+        )
+        assertEquals(CaptureResult.Unavailable(UnavailableReason.NOTHING_FOUND), provider.capture())
     }
 }

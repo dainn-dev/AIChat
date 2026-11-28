@@ -661,6 +661,15 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
         )
     }
 
+    // AIChat MODIFIED: anonymous reports (com.aichat.keyboard.telemetry), sent only while the AI is on; on by default.
+    val aichatTelemetry = AiChatTelemetry()
+    inner class AiChatTelemetry {
+        val enabled = boolean(
+            key = "aichat_telemetry__enabled",
+            default = com.aichat.keyboard.telemetry.TelemetryGate.DEFAULT_ENABLED,
+        )
+    }
+
     // AIChat MODIFIED: sticker suggestions while typing (com.aichat.keyboard.sticker.suggest), on by default.
     val aichatStickerSuggest = AiChatStickerSuggest()
     inner class AiChatStickerSuggest {

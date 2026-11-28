@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AIChat: debug-only test host for on-device tests (app/src/androidTest/.../device). Not in release builds.
+     Exported so the test can start it with `am start` from the shell: some phones (vivo) silently block
+     activity starts from the instrumentation process. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="com.aichat.keyboard.devtools.ImeTestActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+    </application>
+</manifest>

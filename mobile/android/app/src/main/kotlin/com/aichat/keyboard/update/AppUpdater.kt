@@ -93,7 +93,9 @@ object AppUpdater {
     private var resumedActivities = 0
 
     val isSupported: Boolean
-        get() = !BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == BuildConfig.BASE_APPLICATION_ID
+        get() = !BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == BuildConfig.BASE_APPLICATION_ID &&
+            // Google Play builds never update themselves (Play policy); Play does.
+            com.aichat.keyboard.distribution.Distribution.policy.selfUpdate
 
     val currentVersionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
 
@@ -121,6 +123,7 @@ object AppUpdater {
 
     /** "Kiểm tra cập nhật" on the update screen. */
     fun checkNow(context: Context) {
+        if (!com.aichat.keyboard.distribution.Distribution.policy.selfUpdate) return
         val appContext = context.applicationContext
         scope.launch {
             mutex.withLock {

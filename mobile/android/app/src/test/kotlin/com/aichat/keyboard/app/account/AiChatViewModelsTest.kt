@@ -10,10 +10,11 @@ import com.aichat.keyboard.core.network.auth.AuthTokens
 import com.aichat.keyboard.core.network.auth.TokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -58,8 +59,12 @@ class AiChatViewModelsTest {
 
     @AfterTest
     fun tearDown() {
-        viewModels.forEach { it.viewModelScope.cancel() }
         server.shutdown()
+        // Wait for the cancelled coroutines to finish before resetting Main: a request still blocked on an IO thread
+        // would otherwise resume onto the reset Main dispatcher and leak an exception into the next test class.
+        runBlocking {
+            viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
+        }
         Dispatchers.resetMain()
     }
 

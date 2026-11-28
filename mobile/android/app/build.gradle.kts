@@ -46,6 +46,14 @@ val aichatReleaseSigning: Properties? = providers.gradleProperty("aichat.release
     ?.let { file(it) }
     ?.takeIf { it.isFile }
     ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+// AIChat MODIFIED: where the build is distributed (com.aichat.keyboard.distribution.Distribution). `github` (default):
+// self-updates from GitHub Releases and prepaid credits via payOS. `play` (`-Paichat.distribution=play`): Google Play
+// policy forbids both, so the release manifest drops the self-update permission/receivers (src/play/) and the UI
+// hides them. Example: ./gradlew :app:bundleRelease -Paichat.distribution=play
+val aichatDistribution: String = providers.gradleProperty("aichat.distribution").orNull ?: "github"
+require(aichatDistribution in setOf("github", "play")) {
+    "aichat.distribution must be github or play, was $aichatDistribution"
+}
 val projectVersionNameSuffix = projectVersionName.substringAfter("-", "").let { suffix ->
     if (suffix.isNotEmpty()) {
         "-$suffix"
@@ -91,14 +99,16 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // AIChat MODIFIED: phones only (arm64 + armv7). ML Kit OCR ships native code per ABI, so x86/x86_64 would add
+        // AIChat MODIFIED: 64-bit phones only (arm64). ML Kit OCR ships native code per ABI: armv7 added ~8 MB for the
+        // few 32-bit-only phones left (decided 2026-11-28), and x86/x86_64 would add
         // ~22 MB that no real device uses. Emulator testing needs an arm64 system image.
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a")
         }
 
         buildConfigField("String", "BUILD_COMMIT_HASH", "\"${getGitCommitHash().get()}\"")
         buildConfigField("String", "BASE_APPLICATION_ID", "\"$aichatBaseApplicationId\"")
+        buildConfigField("String", "AICHAT_DISTRIBUTION", "\"$aichatDistribution\"")
         buildConfigField("String", "FLADDONS_API_VERSION", "\"v~draft2\"")
         buildConfigField("String", "FLADDONS_STORE_URL", "\"beta.addons.florisboard.org\"")
 
@@ -110,6 +120,10 @@ android {
                 java {
                     srcDirs("src/main/kotlin")
                 }
+            }
+            // AIChat MODIFIED: Play builds strip the self-update permission and receivers (Play policy).
+            if (aichatDistribution == "play") {
+                maybeCreate("release").manifest.srcFile("src/play/AndroidManifest.xml")
             }
         }
     }
@@ -209,6 +223,14 @@ android {
         unitTests.all {
             it.useJUnitPlatform()
         }
+    }
+}
+
+// AIChat MODIFIED: the build types' resValue entries alias app icons (e.g. @mipmap/ic_app_icon_debug) that the
+// instrumented-test APK does not contain, so its resources failed to link. The test APK needs none of them.
+androidComponents {
+    onVariants { variant ->
+        variant.androidTest?.resValues?.empty()
     }
 }
 
