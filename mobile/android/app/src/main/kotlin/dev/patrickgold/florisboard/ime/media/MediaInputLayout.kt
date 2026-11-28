@@ -20,7 +20,6 @@ import android.annotation.SuppressLint
 // AIChat MODIFIED: sticker panel.
 import com.aichat.keyboard.sticker.ui.AiChatMediaTab
 import com.aichat.keyboard.sticker.ui.AiChatMediaTabState
-import com.aichat.keyboard.sticker.ui.AiChatMediaTabButtons
 import com.aichat.keyboard.sticker.ui.StickerPaletteView
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -94,7 +93,7 @@ fun MediaInputLayout(
                 .fillMaxWidth()
                 .height(FlorisImeSizing.imeUiHeight()),
         ) {
-            // AIChat MODIFIED: the media input has an emoji and a sticker panel, switched from the bottom row.
+            // AIChat MODIFIED: the emoji key opens emoji; the bottom bar's sticker key opens the sticker panel.
             when (activeTab) {
                 AiChatMediaTab.EMOJI -> EmojiPaletteView(
                     modifier = Modifier.weight(1f),
@@ -119,7 +118,6 @@ fun MediaInputLayout(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                AiChatMediaTabButtons(selected = activeTab, onSelect = AiChatMediaTabState::select) // AIChat MODIFIED
                 Spacer(modifier = Modifier.weight(1f))
                 KeyboardLikeButton(
                     elementName = FlorisImeUi.MediaBottomRowButton.elementName,

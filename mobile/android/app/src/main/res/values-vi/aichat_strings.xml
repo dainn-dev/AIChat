@@ -126,7 +126,6 @@
     <string name="aichat__error__unknown">Đã xảy ra lỗi. Vui lòng thử lại.</string>
 
     <!-- Bàn phím: emoji và sticker -->
-    <string name="aichat__media__tab_emoji">Emoji</string>
     <string name="aichat__media__tab_stickers">Sticker</string>
     <string name="aichat__stickers__my_pack">Sticker của tôi</string>
     <string name="aichat__stickers__add">Thêm sticker từ thư viện ảnh</string>

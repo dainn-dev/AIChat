@@ -134,7 +134,6 @@
     <string name="aichat__error__unknown">Something went wrong. Please try again.</string>
 
     <!-- Keyboard: emoji and sticker panel -->
-    <string name="aichat__media__tab_emoji">Emoji</string>
     <string name="aichat__media__tab_stickers">Stickers</string>
     <string name="aichat__stickers__my_pack">My stickers</string>
     <string name="aichat__stickers__add">Add stickers from your gallery</string>
