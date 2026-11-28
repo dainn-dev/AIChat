@@ -142,15 +142,6 @@
             android:configChanges="orientation|screenSize"
             android:theme="@style/CrashDialogTheme"/>
 
-        <!-- AIChat MODIFIED: invisible photo-picker activity that turns gallery images into stickers.
-             Opened only by the keyboard itself, so it is not exported. -->
-        <activity
-            android:name="com.aichat.keyboard.sticker.StickerImportActivity"
-            android:theme="@style/FlorisAppTheme.Transparent"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:exported="false"/>
-
         <!-- AIChat MODIFIED: "Tạo sticker chữ", the text sticker maker opened from the sticker panel's add menu (the
              keyboard cannot host a text field itself). Opened only by the keyboard, so it is not exported. -->
         <activity
@@ -190,6 +181,7 @@
             android:icon="@mipmap/floris_app_icon"
             android:roundIcon="@mipmap/floris_app_icon_round"
             android:theme="@style/FlorisAppTheme"
+            android:windowSoftInputMode="adjustResize"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:exported="true">
