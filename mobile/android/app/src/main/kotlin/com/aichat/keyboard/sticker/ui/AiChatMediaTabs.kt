@@ -7,6 +7,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -26,6 +29,19 @@ import org.florisboard.lib.snygg.ui.SnyggIcon
 
 /** The panels of the media input (the emoji/sticker screen). */
 enum class AiChatMediaTab { EMOJI, STICKERS }
+
+/**
+ * The media input's shown panel, shared so the bottom bar's sticker key can open the sticker panel directly.
+ * The media input resets it to [AiChatMediaTab.EMOJI] when it closes, so the emoji key still opens emoji.
+ */
+object AiChatMediaTabState {
+    private val _current = MutableStateFlow(AiChatMediaTab.EMOJI)
+    val current: StateFlow<AiChatMediaTab> = _current.asStateFlow()
+
+    fun select(tab: AiChatMediaTab) {
+        _current.value = tab
+    }
+}
 
 /** Emoji and sticker switches for the media input's bottom row, styled like its other buttons. */
 @Composable

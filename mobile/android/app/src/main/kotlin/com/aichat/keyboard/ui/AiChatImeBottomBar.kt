@@ -19,6 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.filled.StickyNote2
+import com.aichat.keyboard.sticker.ui.AiChatMediaTab
+import com.aichat.keyboard.sticker.ui.AiChatMediaTabState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,8 +51,8 @@ private val ButtonWidth = 56.dp
 private val IconSize = 24.dp
 
 /**
- * iOS-like strip under the keys: the language (globe) key, the AI button, the clipboard key and the live translate
- * key on the left (the AI and translate keys only with the "Trợ lý AI" setting on), and a settings key on the
+ * iOS-like strip under the keys: the language (globe) key, the AI button, the clipboard key, the live translate
+ * key and the sticker key on the left (the AI and translate keys only with the "Trợ lý AI" setting on), and a settings key on the
  * right where the mic key used to be (no mic key: chat apps have their own voice messages), so the key rows
  * themselves only keep 123 / emoji / space / return. Shown in every input mode so the keyboard height never jumps.
  */
@@ -101,6 +105,7 @@ fun AiChatImeBottomBar(modifier: Modifier = Modifier) {
                 onOpen = { keyboardManager.activeState.imeUiMode = ImeUiMode.TEXT },
             )
         }
+        StickerButton()
         Spacer(modifier = Modifier.weight(1f))
         // Opens the DBoard settings app (KeyCode.SETTINGS → FlorisImeService.launchSettings()).
         BarButton(
@@ -135,6 +140,42 @@ private fun ClipboardButton() {
         SnyggIcon(
             elementName = FlorisImeUi.SmartbarActionKey.elementName,
             imageVector = Icons.Outlined.ContentPaste,
+            modifier = Modifier.size(IconSize),
+        )
+    }
+}
+
+/**
+ * Opens the sticker panel directly (instead of emoji key, then the sticker tab), and closes it again (back to the
+ * letters). Not tied to the AI setting: stickers work offline.
+ */
+@Composable
+private fun StickerButton() {
+    val context = LocalContext.current
+    val keyboardManager by context.keyboardManager()
+    val state by keyboardManager.activeState.collectAsState()
+    val tab by AiChatMediaTabState.current.collectAsState()
+    val open = state.imeUiMode == ImeUiMode.MEDIA && tab == AiChatMediaTab.STICKERS
+    val description = stringRes(R.string.aichat__media__tab_stickers)
+    SnyggIconButton(
+        elementName = FlorisImeUi.SmartbarActionKey.elementName,
+        onClick = {
+            if (open) {
+                keyboardManager.activeState.imeUiMode = ImeUiMode.TEXT
+            } else {
+                AiChatMediaTabState.select(AiChatMediaTab.STICKERS)
+                keyboardManager.activeState.imeUiMode = ImeUiMode.MEDIA
+            }
+        },
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(ButtonWidth)
+            .semantics { contentDescription = description },
+    ) {
+        @Suppress("DEPRECATION") // Same icon as the media input's sticker tab, which is always laid out LTR.
+        SnyggIcon(
+            elementName = FlorisImeUi.SmartbarActionKey.elementName,
+            imageVector = if (open) Icons.Filled.StickyNote2 else Icons.Outlined.StickyNote2,
             modifier = Modifier.size(IconSize),
         )
     }
