@@ -81,6 +81,10 @@ class StickerCreatorActivity : ComponentActivity() {
             override fun confirmSelection() = viewModel.confirmSelection()
             override fun useWholePhoto() = viewModel.useWholePhoto()
             override fun selectEffect(effect: StickerEffect) = viewModel.selectEffect(effect)
+            override fun setCaptionText(text: String) = viewModel.setCaptionText(text)
+            override fun moveCaption(dx: Float, dy: Float) = viewModel.moveCaption(dx, dy)
+            override fun setCaptionSize(size: Float) = viewModel.setCaptionSize(size)
+            override fun setCaptionColor(color: CaptionColor) = viewModel.setCaptionColor(color)
             override fun save() = viewModel.save()
             override fun retry() = viewModel.retry()
             override fun back() {

@@ -9,6 +9,16 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +29,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -84,6 +95,10 @@ interface StickerCreatorActions {
     fun confirmSelection()
     fun useWholePhoto()
     fun selectEffect(effect: StickerEffect)
+    fun setCaptionText(text: String)
+    fun moveCaption(dx: Float, dy: Float)
+    fun setCaptionSize(size: Float)
+    fun setCaptionColor(color: CaptionColor)
     fun save()
     fun retry()
     fun back()
@@ -105,17 +120,14 @@ fun StickerCreatorScreen(state: State, actions: StickerCreatorActions) {
             )
         },
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        // imePadding: the caption field must stay above the keyboard (the activity draws edge to edge).
+        Box(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
             when (state) {
                 State.CheckingModel -> Progress(stringRes(R.string.aichat__sticker_creator__checking))
                 State.Decoding -> Progress(stringRes(R.string.aichat__sticker_creator__decoding))
                 State.Segmenting -> Progress(stringRes(R.string.aichat__sticker_creator__segmenting))
                 State.Saving, State.Saved -> Progress(stringRes(R.string.aichat__sticker_creator__saving))
                 State.Downloading -> DownloadContent()
-                State.Unsupported -> MessageContent(
-                    message = stringRes(R.string.aichat__sticker_creator__unsupported),
-                    primary = stringRes(R.string.aichat__sticker_creator__close) to actions::close,
-                )
                 State.Ready -> MessageContent(
                     message = stringRes(R.string.aichat__sticker_creator__pick_prompt),
                     primary = stringRes(R.string.aichat__sticker_creator__pick_photo) to actions::pickPhoto,
@@ -342,11 +354,27 @@ private fun PreviewContent(state: State.Preview, actions: StickerCreatorActions)
             contentAlignment = Alignment.Center,
         ) {
             val previewDescription = stringRes(R.string.aichat__sticker_creator__preview_description, "effect" to effectLabel)
-            Canvas(modifier = Modifier.fillMaxSize().semantics { contentDescription = previewDescription }) {
+            val stickerWidth = state.sticker?.width ?: 1
+            val stickerHeight = state.sticker?.height ?: 1
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics { contentDescription = previewDescription }
+                    .pointerInput(state.caption.isVisible, stickerWidth, stickerHeight) {
+                        if (!state.caption.isVisible) return@pointerInput
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            val rect = StickerCreatorMath.fit(size.width.toFloat(), size.height.toFloat(), stickerWidth, stickerHeight)
+                            actions.moveCaption(drag.x / rect.width, drag.y / rect.height)
+                        }
+                    },
+            ) {
                 drawCheckerboard()
                 if (sticker != null) {
                     val rect = StickerCreatorMath.fit(size.width, size.height, sticker.width, sticker.height)
                     drawFitted(sticker, rect.left, rect.top, rect.width, rect.height)
+                    // The same painter writes the caption into the saved sticker, so it lands exactly here.
+                    CaptionPainter.draw(drawContext.canvas.nativeCanvas, state.caption, rect.left, rect.top, rect.width, rect.height)
                 }
             }
             if (state.rendering) CircularProgressIndicator()
@@ -370,6 +398,7 @@ private fun PreviewContent(state: State.Preview, actions: StickerCreatorActions)
                 )
             }
         }
+        CaptionControls(state.caption, actions)
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = actions::save,
@@ -380,6 +409,82 @@ private fun PreviewContent(state: State.Preview, actions: StickerCreatorActions)
         }
     }
 }
+
+/** Text on the sticker: what it says, then (once there is text) its size and colour; dragging on the preview moves it. */
+@Composable
+private fun CaptionControls(caption: StickerCaption, actions: StickerCreatorActions) {
+    Text(
+        text = stringRes(R.string.aichat__sticker_creator__text_title),
+        modifier = Modifier.fillMaxWidth().semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    OutlinedTextField(
+        value = caption.text,
+        onValueChange = actions::setCaptionText,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        placeholder = { Text(stringRes(R.string.aichat__sticker_creator__text_placeholder)) },
+        maxLines = StickerCaption.MAX_LINES,
+    )
+    if (!caption.isVisible) return
+    Text(
+        text = stringRes(R.string.aichat__sticker_creator__text_drag_hint),
+        modifier = Modifier.fillMaxWidth(),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val sizeLabel = stringRes(R.string.aichat__sticker_creator__text_size)
+        Text(sizeLabel, style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = caption.size,
+            onValueChange = actions::setCaptionSize,
+            valueRange = StickerCaption.MIN_SIZE..StickerCaption.MAX_SIZE,
+            modifier = Modifier.weight(1f).semantics { contentDescription = sizeLabel },
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CaptionColor.entries.forEach { color ->
+            val label = captionColorLabel(color)
+            val selected = color == caption.color
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color(color.fill))
+                    .border(
+                        width = if (selected) 3.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else Color(color.stroke),
+                        shape = CircleShape,
+                    )
+                    .clickable { actions.setCaptionColor(color) }
+                    .semantics {
+                        contentDescription = label
+                        this.selected = selected
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun captionColorLabel(color: CaptionColor): String = stringRes(
+    when (color) {
+        CaptionColor.WHITE -> R.string.aichat__sticker_creator__text_color_white
+        CaptionColor.BLACK -> R.string.aichat__sticker_creator__text_color_black
+        CaptionColor.YELLOW -> R.string.aichat__sticker_creator__text_color_yellow
+        CaptionColor.RED -> R.string.aichat__sticker_creator__text_color_red
+        CaptionColor.PINK -> R.string.aichat__sticker_creator__text_color_pink
+        CaptionColor.BLUE -> R.string.aichat__sticker_creator__text_color_blue
+    },
+)
 
 @Composable
 private fun effectLabel(effect: StickerEffect): String = stringRes(

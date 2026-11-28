@@ -4,10 +4,8 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCut
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.aichat.keyboard.sticker.StickerImportActivity
 import com.aichat.keyboard.sticker.TextStickerMakerActivity
 import com.aichat.keyboard.sticker.creator.StickerCreatorActivity
 import dev.patrickgold.florisboard.R
@@ -24,18 +22,13 @@ internal class StickerAddOption(
 
 /** The add options in menu order. To add a way of making stickers, append an entry here. */
 internal val StickerAddOptions: List<StickerAddOption> = listOf(
-    // iOS-like: lift the subject out of a photo (on-device ML Kit), then pick an effect.
+    // iOS-like: pick a photo, lift the subject out (on-device ML Kit; the whole photo on phones without it), then
+    // add a border/effect and text. Every photo sticker goes through here, so there is no plain gallery import.
     StickerAddOption(
         key = "cutout",
         label = R.string.aichat__sticker_creator__add_option,
         icon = Icons.Outlined.ContentCut,
         launch = { context -> StickerCreatorActivity.launch(context) },
-    ),
-    StickerAddOption(
-        key = "gallery",
-        label = R.string.aichat__stickers__add_from_gallery,
-        icon = Icons.Outlined.PhotoLibrary,
-        launch = StickerImportActivity::launch,
     ),
     StickerAddOption(
         key = "text",

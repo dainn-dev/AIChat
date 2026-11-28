@@ -95,6 +95,13 @@ class StickerCreatorViewModelTest {
     private val store = FakeStore()
     private val created = mutableListOf<StickerCreatorViewModel>()
 
+    /** Captions the fake painter was asked to draw; it marks the sticker so a test can tell it was used. */
+    private val painted = mutableListOf<StickerCaption>()
+    private val painter: (StickerPixels, StickerCaption) -> StickerPixels = { sticker, caption ->
+        painted += caption
+        StickerPixels(sticker.width, sticker.height, IntArray(sticker.argb.size) { PAINTED })
+    }
+
     @BeforeTest
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -109,18 +116,28 @@ class StickerCreatorViewModelTest {
         store = store,
         engine = engine,
         worker = Dispatchers.Main,
+        captionPainter = painter,
     ).also { created += it }
 
     private fun started(image: StickerImageLoader? = { photo }) = viewModel().apply { start(image) }
 
     @Test
-    fun `unsupported device stops before any photo work`() {
+    fun `without subject segmentation the whole photo goes straight to the preview`() {
         segmenter.availability = SegmenterAvailability.Unsupported
-        var loads = 0
-        val vm = started { loads++; photo }
-        assertEquals(State.Unsupported, vm.state.value)
-        assertEquals(0, loads)
+        val vm = started()
+        val preview = assertIs<State.Preview>(vm.state.value)
+        assertTrue(preview.wholePhoto)
         assertEquals(0, segmenter.segmentCalls)
+        // There is no subject picker to go back to: back closes the screen.
+        assertFalse(vm.back())
+    }
+
+    @Test
+    fun `without subject segmentation and no photo it asks for the picker`() {
+        segmenter.availability = SegmenterAvailability.Unsupported
+        val vm = started(image = null)
+        assertEquals(State.Ready, vm.state.value)
+        assertTrue(vm.claimPhotoPicker())
     }
 
     @Test
@@ -349,7 +366,57 @@ class StickerCreatorViewModelTest {
         assertEquals(1, store.refreshes)
     }
 
+    @Test
+    fun `caption edits show in the preview and survive an effect change`() {
+        val vm = started()
+        vm.confirmSelection()
+        vm.setCaptionText("hello")
+        vm.setCaptionColor(CaptionColor.YELLOW)
+        vm.moveCaption(0.1f, -0.2f)
+        vm.setCaptionSize(1f)
+        vm.selectEffect(StickerEffect.COMIC)
+        val caption = assertIs<State.Preview>(vm.state.value).caption
+        assertEquals("hello", caption.text)
+        assertEquals(CaptionColor.YELLOW, caption.color)
+        assertEquals(0.6f, caption.centerX, 1e-6f)
+        assertEquals(StickerCaption.DEFAULT_CENTER_Y - 0.2f, caption.centerY, 1e-6f)
+        assertEquals(StickerCaption.MAX_SIZE, caption.size)
+    }
+
+    @Test
+    fun `saving with text paints it into the stored sticker`() {
+        val vm = started()
+        vm.confirmSelection()
+        vm.setCaptionText("hi")
+        vm.save()
+        assertEquals(State.Saved, vm.state.value)
+        assertEquals(listOf("hi"), painted.map { it.text })
+        assertTrue(store.saved.single().argb.all { it == PAINTED })
+    }
+
+    @Test
+    fun `saving without text stores the sticker untouched`() {
+        val vm = started()
+        vm.confirmSelection()
+        vm.setCaptionText("   ")
+        vm.save()
+        assertEquals(State.Saved, vm.state.value)
+        assertTrue(painted.isEmpty())
+    }
+
+    @Test
+    fun `picking another photo clears the caption`() {
+        val vm = started()
+        vm.confirmSelection()
+        vm.setCaptionText("old")
+        vm.pickAnother()
+        vm.open { photo }
+        vm.confirmSelection()
+        assertEquals("", assertIs<State.Preview>(vm.state.value).caption.text)
+    }
+
     private companion object {
+        const val PAINTED = 0x12345678
         fun subject(left: Int, top: Int, width: Int, height: Int) =
             DetectedSubject(left, top, width, height, FloatArray(width * height) { 1f })
     }

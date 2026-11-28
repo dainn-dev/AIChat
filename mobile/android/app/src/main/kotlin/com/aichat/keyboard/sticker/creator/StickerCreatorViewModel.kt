@@ -41,7 +41,7 @@ interface StickerCutoutEngine {
 
 /**
  * The "create sticker from photo" flow (iOS-style):
- * [State.CheckingModel] → ([State.Unsupported] | [State.Downloading] →) [State.Ready] → [State.Decoding] →
+ * [State.CheckingModel] → ([State.Downloading] →) [State.Ready] → [State.Decoding] →
  * [State.Segmenting] → [State.Selecting] → [State.Preview] → [State.Saving] → [State.Saved], with [State.Error] from
  * any step. Everything runs on the device; heavy work runs on [worker] and is cancelled with the view model.
  */
@@ -50,6 +50,8 @@ class StickerCreatorViewModel(
     private val store: StickerCreatorStore,
     private val engine: StickerCutoutEngine = StickerCutoutEngine.Default,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
+    /** Draws the caption into the saved sticker (Android canvas); a fake in unit tests. */
+    private val captionPainter: (StickerPixels, StickerCaption) -> StickerPixels = CaptionPainter::paint,
 ) : ViewModel() {
     enum class ErrorKind {
         /** The segmentation model could not be downloaded (usually no network). Retryable. */
@@ -77,9 +79,6 @@ class StickerCreatorViewModel(
     sealed interface State {
         data object CheckingModel : State
 
-        /** No subject segmentation on this device; plain gallery import stays available in the keyboard. */
-        data object Unsupported : State
-
         /** One-time model download through Google Play services (no progress is reported). */
         data object Downloading : State
 
@@ -102,12 +101,16 @@ class StickerCreatorViewModel(
             val lifted: LiftedLayer?,
         ) : State
 
-        /** [sticker] is null only while the first preview renders; [rendering] while [effect] is being applied. */
+        /**
+         * [sticker] is null only while the first preview renders; [rendering] while [effect] is being applied.
+         * [caption] is drawn over [sticker] (the preview draws it live; it is painted in only when saving).
+         */
         data class Preview(
             val effect: StickerEffect,
             val sticker: StickerPixels?,
             val rendering: Boolean,
             val wholePhoto: Boolean,
+            val caption: StickerCaption = StickerCaption(),
         ) : State
 
         data object Saving : State
@@ -131,6 +134,10 @@ class StickerCreatorViewModel(
     private var cutout: StickerPixels? = null
     private var wholePhoto = false
     private var effect = DEFAULT_EFFECT
+    private var caption = StickerCaption()
+
+    /** False on phones without subject segmentation: every photo is used whole (fitted into the square). */
+    private var canSegment = true
     private val previews = mutableMapOf<StickerEffect, StickerPixels>()
 
     private var job: Job? = null
@@ -218,11 +225,28 @@ class StickerCreatorViewModel(
         launchStep { render(base, current.sticker) }
     }
 
+    fun setCaptionText(text: String) = updateCaption { it.withText(text) }
+
+    /** Moves the caption by a fraction of the sticker's width and height (a drag on the preview). */
+    fun moveCaption(dx: Float, dy: Float) = updateCaption { it.movedBy(dx, dy) }
+
+    fun setCaptionSize(size: Float) = updateCaption { it.withSize(size) }
+
+    fun setCaptionColor(color: CaptionColor) = updateCaption { it.copy(color = color) }
+
     fun save() {
         val current = _state.value as? State.Preview ?: return
         val sticker = current.sticker ?: return
         if (current.rendering) return
-        launchStep { saveSticker(sticker) }
+        val text = caption
+        launchStep { saveSticker(sticker, text) }
+    }
+
+    /** Caption edits only apply in the preview; the caption is kept across effect changes. */
+    private fun updateCaption(change: (StickerCaption) -> StickerCaption) {
+        val current = _state.value as? State.Preview ?: return
+        caption = change(caption)
+        _state.value = current.copy(caption = caption)
     }
 
     /** Repeats the step that failed. */
@@ -235,6 +259,7 @@ class StickerCreatorViewModel(
     /** Back from the preview to the subject picker. False when there is no step to go back to (close the screen). */
     fun back(): Boolean {
         val preview = _state.value as? State.Preview ?: return false
+        if (!canSegment) return false
         job?.cancel()
         if (preview.wholePhoto) {
             _state.value = State.Error(ErrorKind.NO_SUBJECTS, retryable = false)
@@ -256,7 +281,11 @@ class StickerCreatorViewModel(
             return
         }
         when (runCatchingWork { segmenter.availability() } ?: SegmenterAvailability.Unsupported) {
-            SegmenterAvailability.Unsupported -> _state.value = State.Unsupported
+            // No cutout on this phone: photos are used whole, still with border, effect and text.
+            SegmenterAvailability.Unsupported -> {
+                canSegment = false
+                onModelReady()
+            }
             SegmenterAvailability.Ready -> onModelReady()
             SegmenterAvailability.NeedsDownload -> download()
         }
@@ -287,7 +316,11 @@ class StickerCreatorViewModel(
             return
         }
         source = decoded
-        segment(decoded)
+        if (canSegment) {
+            segment(decoded)
+        } else {
+            makeCutout(wholePhoto = true) { StickerCreatorMath.fitIntoSquare(decoded) }
+        }
     }
 
     private suspend fun segment(image: StickerPixels) {
@@ -328,7 +361,7 @@ class StickerCreatorViewModel(
 
     private suspend fun makeCutout(wholePhoto: Boolean, make: () -> StickerPixels) {
         val previous = (_state.value as? State.Preview)?.sticker
-        _state.value = State.Preview(effect, previous, rendering = true, wholePhoto = wholePhoto)
+        _state.value = State.Preview(effect, previous, rendering = true, wholePhoto = wholePhoto, caption = caption)
         val made = runCatchingWork { withContext(worker) { make() } }
         if (made == null) {
             fail(ErrorKind.RENDER_FAILED) { launchStep { makeCutout(wholePhoto, make) } }
@@ -343,10 +376,10 @@ class StickerCreatorViewModel(
     private suspend fun render(base: StickerPixels, previous: StickerPixels?) {
         val target = effect
         previews[target]?.let { cached ->
-            _state.value = State.Preview(target, cached, rendering = false, wholePhoto = wholePhoto)
+            _state.value = State.Preview(target, cached, rendering = false, wholePhoto = wholePhoto, caption = caption)
             return
         }
-        _state.value = State.Preview(target, previous, rendering = true, wholePhoto = wholePhoto)
+        _state.value = State.Preview(target, previous, rendering = true, wholePhoto = wholePhoto, caption = caption)
         val rendered = if (target == StickerEffect.ORIGINAL) {
             base
         } else {
@@ -357,10 +390,18 @@ class StickerCreatorViewModel(
             return
         }
         previews[target] = rendered
-        _state.value = State.Preview(target, rendered, rendering = false, wholePhoto = wholePhoto)
+        _state.value = State.Preview(target, rendered, rendering = false, wholePhoto = wholePhoto, caption = caption)
     }
 
-    private suspend fun saveSticker(sticker: StickerPixels) {
+    private suspend fun saveSticker(base: StickerPixels, text: StickerCaption) {
+        val sticker = if (text.isVisible) {
+            runCatchingWork { withContext(worker) { captionPainter(base, text) } } ?: run {
+                fail(ErrorKind.RENDER_FAILED) { launchStep { saveSticker(base, text) } }
+                return
+            }
+        } else {
+            base
+        }
         _state.value = State.Saving
         when (runCatchingWork { store.save(sticker) }) {
             StickerCreatorStore.SaveOutcome.ADDED -> {
@@ -369,7 +410,7 @@ class StickerCreatorViewModel(
                 _state.value = State.Saved
             }
             StickerCreatorStore.SaveOutcome.FULL -> fail(ErrorKind.STORE_FULL, retry = null)
-            null -> fail(ErrorKind.SAVE_FAILED) { launchStep { saveSticker(sticker) } }
+            null -> fail(ErrorKind.SAVE_FAILED) { launchStep { saveSticker(base, text) } }
         }
     }
 
@@ -384,6 +425,7 @@ class StickerCreatorViewModel(
         selected = emptySet()
         cutout = null
         wholePhoto = false
+        caption = StickerCaption()
         previews.clear()
     }
 

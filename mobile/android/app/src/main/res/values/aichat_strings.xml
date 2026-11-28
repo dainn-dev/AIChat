@@ -151,7 +151,6 @@
     <!-- Keyboard: sticker panel, recent tab and making stickers -->
     <string name="aichat__stickers__recent">Recent</string>
     <string name="aichat__stickers__add_menu">Add a sticker</string>
-    <string name="aichat__stickers__add_from_gallery">Add from photo gallery</string>
     <string name="aichat__stickers__add_text">Create a text sticker</string>
     <string name="aichat__stickers__cancel">Cancel</string>
     <string name="aichat__stickers__text_hint">Type a short phrase</string>
@@ -254,6 +253,16 @@
     <string name="aichat__share__retry">Try again</string>
 
     <!-- Create sticker from photo (com.aichat.keyboard.sticker.creator) -->
+    <string name="aichat__sticker_creator__text_title">Text</string>
+    <string name="aichat__sticker_creator__text_placeholder">Add text…</string>
+    <string name="aichat__sticker_creator__text_drag_hint">Drag the text on the sticker to move it.</string>
+    <string name="aichat__sticker_creator__text_size">Size</string>
+    <string name="aichat__sticker_creator__text_color_white">White text</string>
+    <string name="aichat__sticker_creator__text_color_black">Black text</string>
+    <string name="aichat__sticker_creator__text_color_yellow">Yellow text</string>
+    <string name="aichat__sticker_creator__text_color_red">Red text</string>
+    <string name="aichat__sticker_creator__text_color_pink">Pink text</string>
+    <string name="aichat__sticker_creator__text_color_blue">Blue text</string>
     <string name="aichat__sticker_creator__add_option">Create sticker from photo</string>
     <string name="aichat__sticker_creator__target_label">Create sticker</string>
     <string name="aichat__sticker_creator__title">Create sticker</string>
@@ -263,7 +272,6 @@
     <string name="aichat__sticker_creator__checking">Getting ready…</string>
     <string name="aichat__sticker_creator__download_title">Downloading the cut-out model</string>
     <string name="aichat__sticker_creator__download_body">This happens only once and needs an internet connection. After that, stickers are made right on your phone and your photos are never uploaded.</string>
-    <string name="aichat__sticker_creator__unsupported">This phone cannot cut subjects out of photos (Google Play services is missing or out of date). You can still add whole images as stickers from the sticker panel of the keyboard.</string>
     <string name="aichat__sticker_creator__pick_prompt">Choose a photo with a person, pet or object.</string>
     <string name="aichat__sticker_creator__pick_photo">Choose photo</string>
     <string name="aichat__sticker_creator__pick_another">Choose another photo</string>
