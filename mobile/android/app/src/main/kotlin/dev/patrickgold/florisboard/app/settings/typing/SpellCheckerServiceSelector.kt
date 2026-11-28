@@ -17,6 +17,7 @@
 package dev.patrickgold.florisboard.app.settings.typing
 
 import android.content.ComponentName
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.Column
@@ -37,9 +38,8 @@ import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.lib.util.launchActivity
 import org.florisboard.lib.android.AndroidSettings
 import org.florisboard.lib.compose.FlorisCanvasIcon
-import org.florisboard.lib.compose.FlorisErrorCard
+import org.florisboard.lib.compose.FlorisInfoCard
 import org.florisboard.lib.compose.FlorisSimpleCard
-import org.florisboard.lib.compose.FlorisWarningCard
 import org.florisboard.lib.compose.observeAsState
 import org.florisboard.lib.compose.stringRes
 
@@ -65,9 +65,18 @@ fun SpellCheckerServiceSelector(florisSpellCheckerEnabled: MutableState<Boolean>
             "com.android.settings",
             "com.android.settings.Settings\$SpellCheckersSettingsActivity",
         )
-        context.launchActivity {
-            it.addCategory(Intent.CATEGORY_DEFAULT)
-            it.component = componentToLaunch
+        // AIChat MODIFIED: some vendors drop this screen; fall back to the system's language & input settings
+        // (where the spell checker lives) instead of an "activity not found" toast.
+        try {
+            context.startActivity(
+                Intent().addCategory(Intent.CATEGORY_DEFAULT).setComponent(componentToLaunch)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (e: ActivityNotFoundException) {
+            context.launchActivity {
+                it.action = android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
     }
     florisSpellCheckerEnabled.value =
@@ -77,8 +86,9 @@ fun SpellCheckerServiceSelector(florisSpellCheckerEnabled: MutableState<Boolean>
     Column(modifier = Modifier.padding(horizontal = 8.dp)) {
         if (systemSpellCheckerEnabled == "1") {
             if (systemSpellCheckerId == null) {
-                FlorisWarningCard(
-                    text = stringRes(R.string.pref__spelling__active_spellchecker__summary_none),
+                // AIChat MODIFIED: a setup step, not a warning.
+                FlorisInfoCard(
+                    text = stringRes(R.string.aichat__spelling__pick),
                     onClick = openSystemSpellCheckerSettings,
                 )
             } else {
@@ -117,9 +127,18 @@ fun SpellCheckerServiceSelector(florisSpellCheckerEnabled: MutableState<Boolean>
                     onClick = openSystemSpellCheckerSettings,
                 )
             }
+            // AIChat MODIFIED: another app is the spell checker; say how to switch to ours.
+            if (systemSpellCheckerPkgName != context.packageName) {
+                FlorisInfoCard(
+                    modifier = Modifier.padding(top = 8.dp),
+                    text = stringRes(R.string.aichat__spelling__other),
+                    onClick = openSystemSpellCheckerSettings,
+                )
+            }
         } else {
-            FlorisErrorCard(
-                text = stringRes(R.string.pref__spelling__active_spellchecker__summary_disabled),
+            // AIChat MODIFIED: spell checking being off is a choice, not an error: explain how to turn it on.
+            FlorisInfoCard(
+                text = stringRes(R.string.aichat__spelling__off),
                 onClick = openSystemSpellCheckerSettings,
             )
         }
