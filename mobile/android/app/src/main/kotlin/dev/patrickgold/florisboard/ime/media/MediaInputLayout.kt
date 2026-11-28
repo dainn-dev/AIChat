@@ -19,7 +19,7 @@ package dev.patrickgold.florisboard.ime.media
 import android.annotation.SuppressLint
 // AIChat MODIFIED: sticker panel.
 import com.aichat.keyboard.sticker.ui.AiChatMediaTab
-import com.aichat.keyboard.sticker.ui.AiChatMediaTabButtons
+import com.aichat.keyboard.sticker.ui.AiChatMediaTabState
 import com.aichat.keyboard.sticker.ui.StickerPaletteView
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -41,6 +41,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,7 +80,11 @@ fun MediaInputLayout(
     LaunchedEffect(Unit) {
         emojiLayoutDataMap = EmojiData.get(context, "ime/media/emoji/root.txt")
     }
-    var activeTab by rememberSaveable { mutableStateOf(AiChatMediaTab.EMOJI) } // AIChat MODIFIED
+    // AIChat MODIFIED: shared with the bottom bar's sticker key; back to emoji once the media input closes.
+    val activeTab by AiChatMediaTabState.current.collectAsState()
+    DisposableEffect(Unit) {
+        onDispose { AiChatMediaTabState.select(AiChatMediaTab.EMOJI) }
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         SnyggColumn(
@@ -87,7 +93,7 @@ fun MediaInputLayout(
                 .fillMaxWidth()
                 .height(FlorisImeSizing.imeUiHeight()),
         ) {
-            // AIChat MODIFIED: the media input has an emoji and a sticker panel, switched from the bottom row.
+            // AIChat MODIFIED: the emoji key opens emoji; the bottom bar's sticker key opens the sticker panel.
             when (activeTab) {
                 AiChatMediaTab.EMOJI -> EmojiPaletteView(
                     modifier = Modifier.weight(1f),
@@ -112,7 +118,6 @@ fun MediaInputLayout(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                AiChatMediaTabButtons(selected = activeTab, onSelect = { activeTab = it }) // AIChat MODIFIED
                 Spacer(modifier = Modifier.weight(1f))
                 KeyboardLikeButton(
                     elementName = FlorisImeUi.MediaBottomRowButton.elementName,

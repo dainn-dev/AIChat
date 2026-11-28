@@ -126,7 +126,6 @@
     <string name="aichat__error__unknown">Đã xảy ra lỗi. Vui lòng thử lại.</string>
 
     <!-- Bàn phím: emoji và sticker -->
-    <string name="aichat__media__tab_emoji">Emoji</string>
     <string name="aichat__media__tab_stickers">Sticker</string>
     <string name="aichat__stickers__my_pack">Sticker của tôi</string>
     <string name="aichat__stickers__add">Thêm sticker từ thư viện ảnh</string>
@@ -165,6 +164,9 @@
 
     <!-- Bàn phím: nút AI trên smartbar (viết lại / dịch nội dung ô nhập) -->
     <string name="aichat__ai__button">Công cụ viết AI</string>
+    <string name="aichat__spelling__off">Kiểm tra chính tả đang tắt trong cài đặt Android nên từ sai chưa được gạch chân. Chạm để bật và chọn AIChat Keyboard.</string>
+    <string name="aichat__spelling__pick">Chưa chọn dịch vụ kiểm tra chính tả. Chạm để chọn AIChat Keyboard.</string>
+    <string name="aichat__spelling__other">Một ứng dụng khác đang kiểm tra chính tả. Chạm để chọn AIChat Keyboard.</string>
     <string name="aichat__typing__status">Kiểm tra chính tả chạy ngay trên máy cho tiếng Anh và tiếng Việt: bật ở mục "Spelling" bên dưới. Gợi ý từ khi gõ chưa có (gợi ý emoji và tiếng Trung thì có); các mục trong "Corrections" đều hoạt động.</string>
     <string name="aichat__ai__suggest_replies">💬 Gợi ý trả lời</string>
     <string name="aichat__ai__rewrite_formal">Trang trọng</string>
