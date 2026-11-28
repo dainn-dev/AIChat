@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -184,6 +185,9 @@ fun StickerPaletteView(modifier: Modifier = Modifier) {
  * The ways to add a sticker, over the sticker grid. Drawn inside the keyboard window: a popup or dialog window
  * from an input method service is unreliable. Tapping outside the menu closes it.
  */
+/** Compact rows: three options must fit the sticker grid area of a short keyboard. */
+private val MenuRowVerticalPadding = 8.dp
+
 @Composable
 private fun AddStickerMenu(
     options: List<StickerAddOption>,
@@ -200,16 +204,19 @@ private fun AddStickerMenu(
     ) {
         SnyggBox(
             elementName = FlorisImeUi.MediaEmojiKeyPopupBox.elementName,
-            modifier = Modifier.widthIn(min = 220.dp, max = 320.dp),
+            // Inset so the menu never reaches under the media bottom row (ABC / delete) on a short keyboard.
+            modifier = Modifier.padding(8.dp).widthIn(min = 220.dp, max = 320.dp),
         ) {
-            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            // Scrolls when the grid area is shorter than the menu, so every option (e.g. the text sticker,
+            // last) stays reachable instead of being cut off below the visible area.
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 for (option in options) {
                     val label = stringRes(option.label)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onPick(option) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = MenuRowVerticalPadding),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
