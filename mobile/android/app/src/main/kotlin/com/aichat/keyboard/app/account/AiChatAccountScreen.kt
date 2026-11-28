@@ -258,11 +258,13 @@ private fun AccountDetails(viewModel: AccountViewModel) {
     var confirmTrainingOptIn by remember { mutableStateOf(false) }
     var confirmOptOut by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     val me = state.me
     when {
         me != null -> {
             AccountSummary(me)
+            AiChatCreditsPreference(balance = me.usage.credits)
             TextButton(onClick = viewModel::load, enabled = !state.loading, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Text(stringRes(R.string.aichat__account__reload))
             }
@@ -341,6 +343,31 @@ private fun AccountDetails(viewModel: AccountViewModel) {
         Text(stringRes(R.string.aichat__account__logout))
     }
     state.logoutError?.let { AiChatErrorText(it) }
+
+    // Permanent account deletion (Google Play requires it in the app).
+    TextButton(
+        onClick = { confirmDelete = true },
+        enabled = !state.deletingAccount,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    ) {
+        Text(stringRes(R.string.aichat__account__delete), color = MaterialTheme.colorScheme.error)
+    }
+    if (state.deleteWrongPassword) {
+        Text(
+            stringRes(R.string.aichat__account__delete_wrong_password),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    } else {
+        state.deleteAccountError?.let { AiChatErrorText(it) }
+    }
+    if (confirmDelete) {
+        DeleteAccountDialog(
+            deleting = state.deletingAccount,
+            onConfirm = { password -> confirmDelete = false; viewModel.deleteAccount(password) },
+            onDismiss = { confirmDelete = false },
+        )
+    }
 
     if (confirmOptIn) {
         AiChatConfirmDialog(
@@ -459,4 +486,38 @@ private fun OptInRow(
             modifier = Modifier.padding(top = 4.dp),
         )
     }
+}
+
+/**
+ * Confirms a permanent account deletion with the password. The secure-window flag of the sign-in form also
+ * covers this dialog's password field ([SecureWindowWhileShown]).
+ */
+@Composable
+private fun DeleteAccountDialog(deleting: Boolean, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    SecureWindowWhileShown()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringRes(R.string.aichat__account__delete_confirm_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringRes(R.string.aichat__account__delete_confirm_message))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringRes(R.string.aichat__auth__password)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(password) }, enabled = password.isNotEmpty() && !deleting) {
+                Text(stringRes(R.string.aichat__account__delete_confirm_action), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringRes(R.string.aichat__action__cancel)) } },
+    )
 }

@@ -60,6 +60,7 @@ describe('Auth (e2e)', () => {
       replies_limit: 20,
       screenshots_used: 0,
       screenshots_limit: 5,
+      credits: 0,
     });
   });
 

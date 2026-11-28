@@ -315,4 +315,90 @@ class AiReplyFlowTest {
         assertEquals(AiAssistState.Failed(AiFailure.UNAVAILABLE), c.state.value)
         assertTrue(backend.summaryCalls.isEmpty())
     }
+
+    @Test
+    fun `failed and empty backend answers are reported for telemetry, successes are not`() = runTest {
+        val reports = mutableListOf<Pair<AiAction, ApiError?>>()
+        val found = FakeProvider("accessibility", CaptureResult.Captured(chat))
+        val quota = ApiError.QuotaExceeded("x", 20, "reply")
+        val backend = FakeBackend(replies = ApiResult.Failure(quota))
+        val c = AiAssistController(
+            backend,
+            FakeEditor(),
+            this,
+            ConversationCapturer(listOf(found)),
+            onBackendFailure = { action, error -> reports += action to error },
+        )
+
+        c.requestReplies(Tone.FLIRTY)
+        advanceUntilIdle()
+        backend.replies = ApiResult.Success(ReplySuggestions(listOf(" ")))
+        c.requestReplies(Tone.FUNNY)
+        advanceUntilIdle()
+        backend.replies = ApiResult.Success(ReplySuggestions(listOf("ok")))
+        c.requestReplies(Tone.FUNNY)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf<Pair<AiAction, ApiError?>>(AiAction.Reply(Tone.FLIRTY) to quota, AiAction.Reply(Tone.FUNNY) to null),
+            reports,
+        )
+    }
+
+    @Test
+    fun `a throwing failure reporter never changes what the user sees`() = runTest {
+        val backend = FakeBackend(replies = ApiResult.Failure(ApiError.Upstream("x", 502)))
+        val c = AiAssistController(
+            backend,
+            FakeEditor(),
+            this,
+            ConversationCapturer(listOf(FakeProvider("accessibility", CaptureResult.Captured(chat)))),
+            onBackendFailure = { _, _ -> error("boom") },
+        )
+        c.requestReplies(Tone.FLIRTY)
+        advanceUntilIdle()
+        assertEquals(AiAssistState.Failed(AiFailure.SERVER), c.state.value)
+    }
+
+    @Test
+    fun `report sends the shown suggestions and closes them`() = runTest {
+        val reports = mutableListOf<AiContentReport>()
+        val c = AiAssistController(
+            FakeBackend(),
+            FakeEditor(),
+            this,
+            ConversationCapturer(listOf(FakeProvider("accessibility", CaptureResult.Captured(chat)))),
+            reportContent = { reports += it },
+        )
+        assertEquals(false, c.reportContent()) // nothing shown yet
+
+        c.requestReplies(Tone.FLIRTY)
+        advanceUntilIdle()
+        assertEquals(true, c.reportContent())
+        advanceUntilIdle()
+
+        assertEquals(AiAssistState.Ready, c.state.value)
+        assertEquals(1, reports.size)
+        assertTrue(reports[0].action is AiAction.Reply)
+        assertEquals("Rảnh chứ, đi đâu nè?\nCó, còn bạn?", reports[0].content)
+    }
+
+    @Test
+    fun `report sends the summary with its red flags, and a failing sender is harmless`() = runTest {
+        val reports = mutableListOf<AiContentReport>()
+        val c = AiAssistController(
+            FakeBackend(),
+            FakeEditor(),
+            this,
+            ConversationCapturer(listOf(FakeProvider("accessibility", CaptureResult.Captured(chat)))),
+            reportContent = { reports += it; error("offline") },
+        )
+        c.requestSummary(null)
+        advanceUntilIdle()
+        assertEquals(true, c.reportContent())
+        advanceUntilIdle()
+        assertEquals(AiAction.Summarize, reports.single().action)
+        assertEquals("Lan rủ đi chơi tối nay.\nHơi vội", reports.single().content)
+        assertEquals(AiAssistState.Ready, c.state.value)
+    }
 }

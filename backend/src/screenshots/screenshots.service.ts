@@ -136,7 +136,8 @@ export class ScreenshotsService {
     }
 
     // Analysis is not separately metered — the screenshot was already counted
-    // at upload — so this mirrors `/ai/analyze` plus the live usage snapshot.
+    // at upload — but it is a paid LLM call, so the spend cap still applies.
+    await this.usage.assertUnderSpendCap(userId, this.toUsageTier(tier));
     const analysis = await this.pipeline.analyze(
       { messages },
       {

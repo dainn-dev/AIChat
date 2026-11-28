@@ -171,6 +171,17 @@ The full delta from upstream is:
       New aichatStickerSuggest preference group (sticker suggestions while typing, on by default).
   app/src/main/kotlin/dev/patrickgold/florisboard/app/settings/smartbar/SmartbarScreen.kt
       "Suggest stickers while typing" switch.
+  app/src/main/kotlin/dev/patrickgold/florisboard/FlorisApplication.kt
+      Installs com.aichat.keyboard.telemetry.AiChatTelemetry after CrashUtility (anonymous, code-only crash
+      reports, sent only while the AI assistant and its reports switch are on).
+  app/src/main/kotlin/dev/patrickgold/florisboard/app/AppPrefs.kt (also)
+      New aichatTelemetry preference group ("Send anonymous reports", on by default, effective only with the AI on).
+  app/src/main/kotlin/dev/patrickgold/florisboard/app/settings/HomeScreen.kt (also)
+      "Gửi báo cáo ẩn danh" switch below the AI switch, shown while the AI is on.
+  app/build.gradle.kts (also)
+      abiFilters arm64-v8a only (armeabi-v7a dropped to save ~8 MB of ML Kit native code).
+  app/src/main/assets/ime/media/emoji/{de,es,fr,it,pt}.txt
+      Removed (localized emoji search names; about 2 MB). EmojiData falls back to root.txt for those locales.
 
 Files added by AIChat (not part of upstream):
   NOTICE, UPSTREAM.md, docs/integration-points.md, app/src/main/res/xml/data_extraction_rules.xml,

@@ -112,13 +112,24 @@ describe('AiPipelineService', () => {
         };
       },
     };
-    const { service } = build(driftProvider, 0);
+    const { service, requestLog } = build(driftProvider, 0);
     const replies = await service.generateReplies(
       { messages: conversation, tone: Tone.Mature, count: 3 },
       ctx,
     );
     expect(replies.length).toBeGreaterThanOrEqual(1);
     expect(replies[0].tone).toBe(Tone.Mature);
+
+    // The one real call carries its tokens; the extra degraded status row
+    // carries none, so the call is not billed twice.
+    const records = requestLog.record.mock.calls.map(
+      (c: [{ status: string; tokensIn: number; tokensOut: number }]) => c[0],
+    );
+    expect(records.reduce((s, r) => s + r.tokensIn + r.tokensOut, 0)).toBe(2);
+    expect(records.find((r) => r.status === 'degraded')).toMatchObject({
+      tokensIn: 0,
+      tokensOut: 0,
+    });
   });
 
   it('generateRepliesWithStickers returns replies + sticker tags from ONE provider call', async () => {

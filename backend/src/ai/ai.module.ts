@@ -1,6 +1,7 @@
 import { Logger, Module, Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LlmConfig, MemoryConfig } from '../config/configuration';
+import { UsageModule } from '../usage/usage.module';
 import { EmbeddingModule } from './embedding/embedding.module';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
@@ -74,7 +75,8 @@ const memoryRetrieverFactory: Provider = {
 };
 
 @Module({
-  imports: [EmbeddingModule],
+  // UsageModule: `/ai/*` quota + spend cap, and `AiRequestLogger` records spend.
+  imports: [EmbeddingModule, UsageModule],
   controllers: [AiController],
   providers: [
     AiService,

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AIChat: merged into release builds only when -Paichat.distribution=play (app/build.gradle.kts).
+  Google Play does not allow apps to install their own updates (Device and Network Abuse policy), so the
+  GitHub self-updater's permissions and receivers are removed; Play updates the app instead.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove"/>
+
+    <application>
+        <receiver android:name="com.aichat.keyboard.update.UpdateInstallReceiver" tools:node="remove"/>
+        <receiver android:name="com.aichat.keyboard.update.UpdateReplacedReceiver" tools:node="remove"/>
+    </application>
+</manifest>

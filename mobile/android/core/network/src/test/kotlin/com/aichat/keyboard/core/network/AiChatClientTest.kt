@@ -7,6 +7,8 @@ import com.aichat.keyboard.core.network.model.ChatMessage
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.MessageSender
 import com.aichat.keyboard.core.network.model.OutputLang
+import com.aichat.keyboard.core.network.model.TelemetryBatchRequest
+import com.aichat.keyboard.core.network.model.TelemetryEventWire
 import com.aichat.keyboard.core.network.model.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -476,6 +479,42 @@ class AiChatClientTest {
         val first = server.takeRequest()
         assertEquals("DELETE", first.method)
         assertEquals("/conversations/0d6f1f4a-9c11-4b8a-9a52-7b0c4a3e2f4e", first.path)
+    }
+
+    @Test
+    fun `telemetry posts the batch in snake case, omits unset fields and ignores the 202 body`() = runBlocking {
+        val client = client(InMemoryTokenStore(oldTokens))
+        server.enqueue(jsonResponse(202, """{"accepted":1,"dropped":0}"""))
+
+        val result = client.sendTelemetry(
+            TelemetryBatchRequest(
+                installId = "3f1c2b9e-8d7a-4c6b-9e5f-1a2b3c4d5e6f",
+                appVersion = "0.8.5",
+                sdkInt = 34,
+                events = listOf(TelemetryEventWire(name = "capture", app = "zalo", result = "found", messages = 3)),
+            ),
+        )
+
+        assertEquals(ApiResult.Success(Unit), result)
+        val request = server.takeRequest()
+        assertEquals("/v1/telemetry/events", request.path)
+        assertEquals("Bearer access-old", request.getHeader("Authorization"))
+        val body = request.json()
+        assertEquals(setOf("install_id", "app_version", "sdk_int", "events"), body.keys)
+        assertEquals(
+            setOf("name", "app", "result", "messages"),
+            body["events"]!!.jsonArray[0].jsonObject.keys,
+        )
+    }
+
+    @Test
+    fun `telemetry is not sent while signed out`() = runBlocking {
+        val client = client(InMemoryTokenStore(null))
+        val result = client.sendTelemetry(
+            TelemetryBatchRequest("3f1c2b9e-8d7a-4c6b-9e5f-1a2b3c4d5e6f", "0.8.5", 34, emptyList()),
+        )
+        assertIs<ApiError.Unauthorized>((result as ApiResult.Failure).error)
+        assertEquals(0, server.requestCount)
     }
 
     @Test

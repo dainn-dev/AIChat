@@ -97,6 +97,9 @@ class FlorisApplication : Application() {
                 flogOutputs = Flog.OUTPUT_CONSOLE,
             )
             CrashUtility.install(this)
+            // AIChat MODIFIED: anonymous crash/AI/chat-reader reports. Its crash handler saves a code-only report, then
+            // hands the crash to CrashUtility's handler installed just above.
+            com.aichat.keyboard.telemetry.AiChatTelemetry.install(this)
             FlorisEmojiCompat.init(this)
             flogError { "dummy result: ${dummyAdd(3,4)}" }
 

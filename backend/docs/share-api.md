@@ -13,7 +13,9 @@
 - **Quota:** metered against the **shared per-user daily screenshot counter**
   (Free = 5/day, per DAI-118 / WS-6) via reserve→release — the same counter as
   `POST /screenshots`. Sharing is a screenshot operation; the analysis step is
-  **not** separately metered. Over quota → `429` `QUOTA_EXCEEDED`.
+  **not** separately metered, but it is still refused with `402`
+  `SPEND_CAP_EXCEEDED` once the user has reached the daily spend cap (Pro).
+  Over quota → `429` `QUOTA_EXCEEDED`.
 - **No raw image stored** (retention policy): the client sends OCR text +
   extracted messages; `s3_key` stays NULL.
 - **Errors:** common envelope `{ "error": { "code", "message", "details"? } }`

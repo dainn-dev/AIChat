@@ -215,11 +215,18 @@ class AiAssistController(
     private val capturer: ConversationCapturer = ConversationCapturer(emptyList()),
     /** The message the user just copied, if any is recent and safe to send (see ClipboardReplyPolicy). */
     private val copiedText: suspend () -> String? = { null },
+    /** Told about every failed backend call (a null error: it answered with nothing usable), for telemetry. */
+    private val onBackendFailure: (AiAction, ApiError?) -> Unit = { _, _ -> },
+    /** Sends a report of AI output the user flagged (Google Play generative-AI policy); must not throw. */
+    private val reportContent: suspend (AiContentReport) -> Unit = {},
 ) {
     private val _state = MutableStateFlow<AiAssistState>(AiAssistState.Closed)
     val state: StateFlow<AiAssistState> = _state.asStateFlow()
 
     private var job: Job? = null
+
+    /** The text transform behind the current [AiAssistState.Done], for a report of its result. */
+    private var lastTransform: AiAction? = null
 
     /** The running or debounced live translation, separate from [job] so typing never cancels another action. */
     private var translateJob: Job? = null
@@ -320,7 +327,7 @@ class AiAssistController(
                 copied.copy(
                     targetLang = lang,
                     preview = when (result) {
-                        is ApiResult.Failure -> TranslatePreview.Failed(result.error.toFailure())
+                        is ApiResult.Failure -> TranslatePreview.Failed(result.error.reported(AiAction.Translate(lang)))
                         is ApiResult.Success -> TranslatePreview.Ready(copied.source, result.value)
                     },
                 ),
@@ -372,6 +379,34 @@ class AiAssistController(
         )
     }
 
+    /**
+     * "Báo cáo": reports the AI output on screen (suggested replies, the summary, or the text just written into the
+     * field) and closes it. Returns false when nothing reportable is shown.
+     */
+    fun reportContent(): Boolean {
+        val report = when (val s = _state.value) {
+            // The tone is not kept with the suggestions; a report only needs to know they were replies.
+            is AiAssistState.Suggestions -> AiContentReport(AiAction.Reply(Tone.FRIENDLY), s.replies.joinToString("\n"))
+            is AiAssistState.Summary -> AiContentReport(AiAction.Summarize, s.summary.reportText())
+            is AiAssistState.Done -> lastTransform?.let { AiContentReport(it, s.applied) }
+            else -> null
+        }?.takeIf { it.content.isNotBlank() } ?: return false
+        scope.launch {
+            try {
+                reportContent(report.copy(content = report.content.take(MAX_REPORT_LENGTH)))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // Best effort: the user already got the confirmation.
+            }
+        }
+        _state.value = AiAssistState.Ready
+        return true
+    }
+
+    private fun ConversationSummary.reportText(): String =
+        (listOfNotNull(text) + redFlags).joinToString("\n")
+
     /** Back to the chips after a result or an error. */
     fun dismissMessage() {
         val s = _state.value
@@ -396,11 +431,12 @@ class AiAssistController(
             input.isEmpty() -> return fail(AiFailure.EMPTY_TEXT)
             input.length > MAX_TEXT_LENGTH -> return fail(AiFailure.TOO_LONG)
         }
+        lastTransform = action
         _state.value = AiAssistState.Loading(action)
         job = scope.launch {
             val result = backend.run(action, input)
             _state.value = when (result) {
-                is ApiResult.Failure -> AiAssistState.Failed(result.error.toFailure())
+                is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
                 is ApiResult.Success -> apply(original, result.value)
             }
         }
@@ -421,9 +457,10 @@ class AiAssistController(
             _state.value = when (val outcome = capturer.capture()) {
                 is ConversationCapturer.Outcome.NotFound -> noConversation(outcome.reasons.values)
                 is ConversationCapturer.Outcome.Found -> when (val result = backend.reply(outcome.conversation, tone)) {
-                    is ApiResult.Failure -> AiAssistState.Failed(result.error.toFailure())
+                    is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
                     is ApiResult.Success -> result.value.replies.filter { it.isNotBlank() }.let { replies ->
                         if (replies.isEmpty()) {
+                            report(action, null)
                             AiAssistState.Failed(AiFailure.SERVER)
                         } else {
                             AiAssistState.Suggestions(replies, result.value.stickerTags)
@@ -443,7 +480,7 @@ class AiAssistController(
             _state.value = when (val outcome = capturer.capture()) {
                 is ConversationCapturer.Outcome.NotFound -> noConversation(outcome.reasons.values)
                 is ConversationCapturer.Outcome.Found -> when (val result = backend.summarize(outcome.conversation, lang)) {
-                    is ApiResult.Failure -> AiAssistState.Failed(result.error.toFailure())
+                    is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(AiAction.Summarize))
                     is ApiResult.Success -> AiAssistState.Summary(result.value)
                 }
             }
@@ -523,7 +560,7 @@ class AiAssistController(
         if (translating?.targetLang != lang) return
         setPreview(
             when (result) {
-                is ApiResult.Failure -> TranslatePreview.Failed(result.error.toFailure())
+                is ApiResult.Failure -> TranslatePreview.Failed(result.error.reported(AiAction.Translate(lang)))
                 is ApiResult.Success -> TranslatePreview.Ready(input, result.value)
             },
         )
@@ -561,6 +598,20 @@ class AiAssistController(
         _state.value = AiAssistState.Failed(reason)
     }
 
+    /** [toFailure], after telling [onBackendFailure]. */
+    private fun ApiError.reported(action: AiAction): AiFailure {
+        report(action, this)
+        return toFailure()
+    }
+
+    private fun report(action: AiAction, error: ApiError?) {
+        try {
+            onBackendFailure(action, error)
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // Reporting never changes what the user sees.
+        }
+    }
+
     private fun ApiError.toFailure(): AiFailure = when (this) {
         is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
         is ApiError.QuotaExceeded -> AiFailure.QUOTA
@@ -572,7 +623,13 @@ class AiAssistController(
         /** `@MaxLength(2000)` on the backend's rewrite, correct and translate DTOs. */
         const val MAX_TEXT_LENGTH = 2000
 
+        /** `@MaxLength(4000)` on the backend's report DTO. */
+        const val MAX_REPORT_LENGTH = 4000
+
         /** Pause in typing before live translation calls the backend (each call counts against the quota). */
         const val TRANSLATE_DEBOUNCE_MS = 700L
     }
 }
+
+/** AI output the user reported; [action] says which feature produced it. */
+data class AiContentReport(val action: AiAction, val content: String)

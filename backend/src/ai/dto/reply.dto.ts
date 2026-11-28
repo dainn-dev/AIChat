@@ -68,4 +68,6 @@ export interface UsageSnapshot {
   replies_limit: number | null;
   screenshots_used: number;
   screenshots_limit: number | null;
+  /** Prepaid credits left (docs/credits-api.md). */
+  credits: number;
 }

@@ -7,6 +7,7 @@ const baseCfg: LlmConfig = {
   apiKey: 'sk-test',
   requestTimeoutMs: 30000,
   maxRepairRetries: 1,
+  pricing: { default: { inputUsdPer1M: 0, outputUsdPer1M: 0 }, models: [] },
 };
 
 function mockFetchOnce(payload: unknown, ok = true, status = 200) {

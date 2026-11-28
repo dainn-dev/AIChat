@@ -112,6 +112,10 @@ class AccountViewModel(private val client: AiChatClient) : ViewModel() {
         val loggingOut: Boolean = false,
         /** Signing out failed locally (the stored session could not be cleared); the user is still signed in. */
         val logoutError: ApiError? = null,
+        val deletingAccount: Boolean = false,
+        /** The last delete attempt failed; [deleteWrongPassword] when the password was not correct. */
+        val deleteAccountError: ApiError? = null,
+        val deleteWrongPassword: Boolean = false,
     )
 
     data class OptOutResult(val deleted: DeletedCounts?)
@@ -212,6 +216,23 @@ class AccountViewModel(private val client: AiChatClient) : ViewModel() {
             // The local session is cleared even if this coroutine is cancelled (see AiChatClient.logout).
             val result = client.logout()
             _state.update { it.copy(loggingOut = false, logoutError = (result as? ApiResult.Failure)?.error) }
+        }
+    }
+
+    /** Permanently deletes the account (password confirmed). On success the session ends and the screen resets. */
+    fun deleteAccount(password: String) {
+        if (_state.value.deletingAccount || password.isEmpty()) return
+        _state.update { it.copy(deletingAccount = true, deleteAccountError = null, deleteWrongPassword = false) }
+        viewModelScope.launch {
+            val result = client.deleteAccount(password)
+            val error = (result as? ApiResult.Failure)?.error
+            _state.update {
+                it.copy(
+                    deletingAccount = false,
+                    deleteAccountError = error,
+                    deleteWrongPassword = error is ApiError.Unknown && error.code == "INVALID_PASSWORD",
+                )
+            }
         }
     }
 }

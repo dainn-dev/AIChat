@@ -108,6 +108,8 @@ data class Usage(
     @SerialName("replies_limit") val repliesLimit: Int? = null,
     @SerialName("screenshots_used") val screenshotsUsed: Int,
     @SerialName("screenshots_limit") val screenshotsLimit: Int? = null,
+    /** Prepaid credits left (older backends omit it: 0). One is spent per call once the daily quota is used. */
+    val credits: Int = 0,
 )
 
 @Serializable
@@ -371,3 +373,106 @@ data class KeyboardTextResponse(
     val text: String,
     val usage: Usage,
 )
+
+// ---------------------------------------------------------------------------------------------------------------
+// Telemetry (/v1/telemetry/events, backend/docs/telemetry-api.md)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * One batch of anonymous app telemetry. [installId] is a random UUID made once per install, not the account.
+ * Every event field is an enum id, a number or a code identifier: there is no free-text field.
+ */
+@Serializable
+data class TelemetryBatchRequest(
+    @SerialName("install_id") val installId: String,
+    @SerialName("app_version") val appVersion: String,
+    @SerialName("sdk_int") val sdkInt: Int,
+    /** 1-50 events. */
+    val events: List<TelemetryEventWire>,
+)
+
+/** `name` is `capture`, `ai_error` or `crash`; only that type's fields are set (null fields are omitted). */
+@Serializable
+data class TelemetryEventWire(
+    val name: String,
+    /** Client time, epoch milliseconds. */
+    val at: Long? = null,
+    val app: String? = null,
+    val result: String? = null,
+    val messages: Int? = null,
+    val action: String? = null,
+    val error: String? = null,
+    val status: Int? = null,
+    val exceptions: List<String>? = null,
+    val frames: List<String>? = null,
+    val thread: String? = null,
+)
+
+// ---------------------------------------------------------------------------------------------------------------
+// Prepaid credits (/v1/credits, backend/docs/credits-api.md)
+// ---------------------------------------------------------------------------------------------------------------
+
+@Serializable
+data class CreditPack(
+    val id: String,
+    val credits: Int,
+    @SerialName("price_vnd") val priceVnd: Int,
+)
+
+@Serializable
+data class CreditsOverview(
+    val balance: Int,
+    val packs: List<CreditPack>,
+    /** False when the server cannot take payments right now (no payment provider configured). */
+    @SerialName("payments_available") val paymentsAvailable: Boolean = true,
+)
+
+@Serializable
+data class CreateCreditOrderRequest(
+    @SerialName("pack_id") val packId: String,
+)
+
+@Serializable
+enum class CreditOrderStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("paid") PAID,
+    @SerialName("cancelled") CANCELLED,
+    @SerialName("expired") EXPIRED,
+}
+
+@Serializable
+data class CreditOrder(
+    val id: String,
+    @SerialName("order_code") val orderCode: Long,
+    @SerialName("pack_id") val packId: String,
+    val credits: Int,
+    @SerialName("amount_vnd") val amountVnd: Int,
+    val status: CreditOrderStatus,
+    /** payOS checkout page (VietQR + bank app links); open it in the browser. */
+    @SerialName("checkout_url") val checkoutUrl: String? = null,
+    @SerialName("qr_code") val qrCode: String? = null,
+    @SerialName("expires_at") val expiresAt: String,
+    @SerialName("paid_at") val paidAt: String? = null,
+)
+
+// ---------------------------------------------------------------------------------------------------------------
+// AI content reports (/v1/ai/reports, Google Play generative-AI policy)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Reports offensive or harmful AI output. [content] is the AI output itself (1-4000 chars). */
+@Serializable
+data class AiContentReportRequest(
+    /** `keyboard` | `share` | `app`. */
+    val surface: String,
+    /** `reply` | `summarize` | `rewrite` | `write` | `correct` | `translate`. */
+    val action: String,
+    val content: String,
+    /** Omitted: `inappropriate`. */
+    val reason: String? = null,
+)
+
+/** `POST /me/delete-account`: the current password confirms the deletion. */
+@Serializable
+data class DeleteAccountRequest(val password: String) {
+    override fun toString(): String = "DeleteAccountRequest(<redacted>)"
+}

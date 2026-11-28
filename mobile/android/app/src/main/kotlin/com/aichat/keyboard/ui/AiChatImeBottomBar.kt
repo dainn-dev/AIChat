@@ -47,13 +47,14 @@ import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.snygg.ui.SnyggIcon
 import org.florisboard.lib.snygg.ui.SnyggIconButton
 
-private val ButtonWidth = 56.dp
+// 44dp (was 56dp): six keys fit with less empty space between them, still above the 40dp+ touch target.
+private val ButtonWidth = 44.dp
 private val IconSize = 24.dp
 
 /**
- * iOS-like strip under the keys: the language (globe) key, the AI button, the clipboard key, the live translate
- * key and the sticker key on the left (the AI and translate keys only with the "Trợ lý AI" setting on), and a settings key on the
- * right where the mic key used to be (no mic key: chat apps have their own voice messages), so the key rows
+ * iOS-like strip under the keys, in two groups: the language (globe) key, the AI button and the clipboard key on
+ * the left; the live translate key, the sticker key and the settings key on the right (the AI and translate keys
+ * only with the "Trợ lý AI" setting on). No mic key: chat apps have their own voice messages. The key rows
  * themselves only keep 123 / emoji / space / return. Shown in every input mode so the keyboard height never jumps.
  */
 @Composable
@@ -68,7 +69,7 @@ fun AiChatImeBottomBar(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .height(barHeight)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (subtypes.size > 1) {
@@ -95,6 +96,7 @@ fun AiChatImeBottomBar(modifier: Modifier = Modifier) {
             )
         }
         ClipboardButton()
+        Spacer(modifier = Modifier.weight(1f))
         // Live translation goes through the AI backend, so it follows the same "Trợ lý AI" setting.
         if (AiFeatureGate.showAiButton(aiEnabled)) {
             TranslateButton(
@@ -106,7 +108,6 @@ fun AiChatImeBottomBar(modifier: Modifier = Modifier) {
             )
         }
         StickerButton()
-        Spacer(modifier = Modifier.weight(1f))
         // Opens the DBoard settings app (KeyCode.SETTINGS → FlorisImeService.launchSettings()).
         BarButton(
             keyData = TextKeyData.SETTINGS,

@@ -7,8 +7,13 @@ import com.aichat.keyboard.core.network.auth.TokenStore
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.error.ErrorEnvelopeMapper
+import com.aichat.keyboard.core.network.model.AiContentReportRequest
 import com.aichat.keyboard.core.network.model.AuthTokensResponse
 import com.aichat.keyboard.core.network.model.ConversationListResponse
+import com.aichat.keyboard.core.network.model.CreateCreditOrderRequest
+import com.aichat.keyboard.core.network.model.CreditOrder
+import com.aichat.keyboard.core.network.model.CreditsOverview
+import com.aichat.keyboard.core.network.model.DeleteAccountRequest
 import com.aichat.keyboard.core.network.model.KeyboardCorrectRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyResponse
@@ -24,6 +29,7 @@ import com.aichat.keyboard.core.network.model.MeResponse
 import com.aichat.keyboard.core.network.model.Memory
 import com.aichat.keyboard.core.network.model.PublicUser
 import com.aichat.keyboard.core.network.model.SignupRequest
+import com.aichat.keyboard.core.network.model.TelemetryBatchRequest
 import com.aichat.keyboard.core.network.model.UpdateSettingsRequest
 import com.aichat.keyboard.core.network.model.SettingsResponse
 import kotlinx.coroutines.CoroutineDispatcher
@@ -86,6 +92,18 @@ class AiChatClient internal constructor(
         return ApiResult.Success(Unit)
     }
 
+    /**
+     * Permanently deletes the account and its data on the server, then the local session. A wrong password is
+     * [ApiError.Unknown] with status 403 and code `INVALID_PASSWORD`; the session is kept then.
+     */
+    suspend fun deleteAccount(password: String): ApiResult<Unit> {
+        val result = authedUnit { api.deleteAccount(DeleteAccountRequest(password)) }
+        if (result is ApiResult.Success) {
+            withContext(NonCancellable + ioDispatcher) { runCatching { tokenStore.clear() } }
+        }
+        return result
+    }
+
     // -- Me -------------------------------------------------------------------------------------------------
 
     suspend fun me(): ApiResult<MeResponse> = authed { api.me() }
@@ -133,6 +151,25 @@ class AiChatClient internal constructor(
 
     suspend fun summarize(request: KeyboardSummarizeRequest): ApiResult<KeyboardSummaryResponse> =
         authed { api.summarize(request) }
+
+    // -- Prepaid credits (GitHub builds only; see the app's Distribution policy) -------------------------------
+
+    suspend fun credits(): ApiResult<CreditsOverview> = authed { api.credits() }
+
+    suspend fun createCreditOrder(packId: String): ApiResult<CreditOrder> =
+        authed { api.createCreditOrder(CreateCreditOrderRequest(packId)) }
+
+    suspend fun creditOrder(id: String): ApiResult<CreditOrder> = authed { api.creditOrder(id) }
+
+    /** Reports offensive or harmful AI output (Google Play generative-AI policy). */
+    suspend fun reportAiContent(request: AiContentReportRequest): ApiResult<Unit> =
+        authedUnit { api.reportAiContent(request) }
+
+    // -- Telemetry ---------------------------------------------------------------------------------------------
+
+    /** Anonymous app telemetry. Signed out it fails fast and sends nothing, like every protected call. */
+    suspend fun sendTelemetry(request: TelemetryBatchRequest): ApiResult<Unit> =
+        authedUnit { api.telemetry(request) }
 
     // -- Plumbing ---------------------------------------------------------------------------------------------
 

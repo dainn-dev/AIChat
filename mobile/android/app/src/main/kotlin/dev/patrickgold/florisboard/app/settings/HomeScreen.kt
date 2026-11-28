@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
 import androidx.compose.material.icons.filled.SmartButton
 import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
@@ -121,6 +122,15 @@ fun HomeScreen() = FlorisScreen {
             summary = stringRes(R.string.aichat__ai__pref_summary),
         )
         val aiEnabled by prefs.aichatAi.enabled.observeAsState()
+        // AIChat MODIFIED: "Gửi báo cáo ẩn danh" switch; reports are only ever sent while the AI is on.
+        if (aiEnabled) {
+            SwitchPreference(
+                prefs.aichatTelemetry.enabled,
+                icon = Icons.Outlined.BugReport,
+                title = stringRes(R.string.aichat__telemetry__pref_label),
+                summary = stringRes(R.string.aichat__telemetry__pref_summary),
+            )
+        }
         if (AiFeatureGate.showChatReaderEntry(aiEnabled, readerEnabled = rememberCaptureEnabled())) {
             // AIChat MODIFIED: "Đọc tin nhắn để gợi ý trả lời" (chat reader consent) entry below the account.
             AiChatCapturePreference()
@@ -175,8 +185,10 @@ fun HomeScreen() = FlorisScreen {
             title = stringRes(R.string.settings__other__title),
             onClick = { navController.navigate(Routes.Settings.Other) },
         )
-        // AIChat MODIFIED: "Cập nhật ứng dụng" (in-app updates from GitHub Releases) above About.
-        com.aichat.keyboard.update.AiChatUpdatePreference()
+        // AIChat MODIFIED: "Cập nhật ứng dụng" (in-app updates from GitHub Releases) above About; not in Play builds.
+        if (com.aichat.keyboard.distribution.Distribution.policy.selfUpdate) {
+            com.aichat.keyboard.update.AiChatUpdatePreference()
+        }
         Preference(
             icon = Icons.Outlined.Info,
             title = stringRes(R.string.about__title),

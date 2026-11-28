@@ -1,28 +1,72 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import {
+  Global,
+  INestApplication,
+  Module,
+  ValidationPipe,
+} from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { AiModule } from '../src/ai/ai.module';
 import { ObservabilityModule } from '../src/observability/observability.module';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import configuration from '../src/config/configuration';
+import configuration, { AuthConfig } from '../src/config/configuration';
+import { UsageModule } from '../src/usage/usage.module';
+import { UsageService } from '../src/usage/usage.service';
+import { SpendCapExceededException } from '../src/usage/exceptions/spend-cap-exceeded.exception';
+
+const USAGE = {
+  replies_used: 1,
+  replies_limit: 20,
+  screenshots_used: 0,
+  screenshots_limit: 5,
+};
+
+const usage = {
+  runWithQuota: jest.fn(
+    (_u: string, _t: string, _m: string, work: () => Promise<unknown>) =>
+      work(),
+  ),
+  getUsageSummary: jest.fn(),
+  recordSpend: jest.fn(),
+};
+
+/** Stands in for UsageModule (which needs Postgres) in this DB-less spec. */
+@Global()
+@Module({
+  providers: [{ provide: UsageService, useValue: usage }],
+  exports: [UsageService],
+})
+class FakeUsageModule {}
 
 /**
  * Exercises the WS-4 AI endpoints end-to-end against the deterministic stub
- * provider (no DB, no auth, no external LLM). Validates DAI-124 §4 acceptance
- * criteria AC-R1, AC-R3, AC-N1, AC-N2 at the HTTP layer.
+ * provider (no DB, no external LLM; real JwtAuthGuard, usage mocked).
+ * Validates DAI-124 §4 acceptance criteria AC-R1, AC-R3, AC-N1, AC-N2 at the
+ * HTTP layer, and that the routes are authenticated and metered.
  */
 describe('AI endpoints (e2e)', () => {
   let app: INestApplication;
+  let token: string;
+
+  const post = (path: string) =>
+    request(app.getHttpServer())
+      .post(path)
+      .set('Authorization', `Bearer ${token}`);
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
+        JwtModule.register({ global: true }),
         ObservabilityModule,
         AiModule,
       ],
-    }).compile();
+    })
+      .overrideModule(UsageModule)
+      .useModule(FakeUsageModule)
+      .compile();
 
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(
@@ -34,10 +78,25 @@ describe('AI endpoints (e2e)', () => {
     );
     app.useGlobalFilters(new AllExceptionsFilter());
     await app.init();
+
+    const { jwtAccessSecret } = app
+      .get(ConfigService)
+      .getOrThrow<AuthConfig>('auth');
+    token = await app
+      .get(JwtService)
+      .signAsync(
+        { sub: 'user-1', email: 'a@b.com', tier: 'free' },
+        { secret: jwtAccessSecret, expiresIn: '5m' },
+      );
   });
 
   afterAll(async () => {
     await app?.close();
+  });
+
+  beforeEach(() => {
+    usage.runWithQuota.mockClear();
+    usage.getUsageSummary.mockReset().mockResolvedValue(USAGE);
   });
 
   const conversation = [
@@ -45,34 +104,52 @@ describe('AI endpoints (e2e)', () => {
     { sender: 'me', content: 'pretty good! you?' },
   ];
 
+  it('rejects calls without a bearer token (no anonymous LLM spend)', async () => {
+    for (const [path, body] of [
+      ['/ai/reply', { messages: conversation, tone: 'Flirty' }],
+      ['/ai/rewrite', { text: 'ok', tone: 'Funny' }],
+      ['/ai/analyze', { messages: conversation }],
+    ] as const) {
+      const res = await request(app.getHttpServer()).post(path).send(body);
+      expect(res.status).toBe(401);
+    }
+    expect(usage.runWithQuota).not.toHaveBeenCalled();
+  });
+
   it('POST /ai/reply returns >=1 reply tagged with the requested tone (AC-R1)', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/ai/reply')
-      .send({ messages: conversation, tone: 'Flirty', count: 2 });
+    const res = await post('/ai/reply').send({
+      messages: conversation,
+      tone: 'Flirty',
+      count: 2,
+    });
 
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.replies)).toBe(true);
     expect(res.body.replies.length).toBeGreaterThanOrEqual(1);
     expect(res.body.replies[0].tone).toBe('Flirty');
-    expect(res.body).toHaveProperty('usage');
+    expect(res.body.usage).toEqual(USAGE);
     // Sticker suggestions are keyboard-only.
     expect(res.body).not.toHaveProperty('sticker_tags');
+    // Metered as one reply for the token's user and tier.
+    expect(usage.runWithQuota).toHaveBeenCalledWith(
+      'user-1',
+      'free',
+      'reply',
+      expect.any(Function),
+    );
   });
 
   it('POST /ai/rewrite returns a rewritten draft (AC-R3)', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/ai/rewrite')
-      .send({ text: 'ok', tone: 'Funny' });
+    const res = await post('/ai/rewrite').send({ text: 'ok', tone: 'Funny' });
 
     expect(res.status).toBe(200);
     expect(typeof res.body.text).toBe('string');
     expect(res.body.text.length).toBeGreaterThan(0);
+    expect(usage.runWithQuota).toHaveBeenCalledTimes(1);
   });
 
   it('POST /ai/analyze returns structured analysis with a clamped score (AC-N1)', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/ai/analyze')
-      .send({ messages: conversation });
+    const res = await post('/ai/analyze').send({ messages: conversation });
 
     expect(res.status).toBe(200);
     expect(typeof res.body.summary).toBe('string');
@@ -82,12 +159,28 @@ describe('AI endpoints (e2e)', () => {
     expect(res.body.interest_score).toBeLessThanOrEqual(100);
     expect(res.body.suggested_replies.length).toBeGreaterThanOrEqual(1);
     expect(Array.isArray(res.body.red_flags)).toBe(true);
+    expect(usage.runWithQuota).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 402 SPEND_CAP_EXCEEDED when the spend cap blocks the call', async () => {
+    usage.runWithQuota.mockImplementationOnce(() =>
+      Promise.reject(new SpendCapExceededException(20_000_000)),
+    );
+
+    const res = await post('/ai/reply').send({
+      messages: conversation,
+      tone: 'Friendly',
+    });
+
+    expect(res.status).toBe(402);
+    expect(res.body.error.code).toBe('SPEND_CAP_EXCEEDED');
   });
 
   it('rejects an invalid tone with the common error envelope', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/ai/reply')
-      .send({ messages: conversation, tone: 'Sarcastic' });
+    const res = await post('/ai/reply').send({
+      messages: conversation,
+      tone: 'Sarcastic',
+    });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBeDefined();
@@ -95,9 +188,7 @@ describe('AI endpoints (e2e)', () => {
   });
 
   it('rejects an empty conversation', async () => {
-    const res = await request(app.getHttpServer())
-      .post('/ai/analyze')
-      .send({ messages: [] });
+    const res = await post('/ai/analyze').send({ messages: [] });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBeDefined();

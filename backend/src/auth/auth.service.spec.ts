@@ -21,6 +21,7 @@ const ZERO_FREE_USAGE: UsageSummary = {
   replies_limit: 20,
   screenshots_used: 0,
   screenshots_limit: 5,
+  credits: 0,
 };
 
 const AUTH_CONFIG: AuthConfig = {

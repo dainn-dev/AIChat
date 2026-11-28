@@ -300,6 +300,8 @@
     <string name="aichat__sticker_suggest__pref_summary">Hiện sticker phù hợp trên thanh gợi ý khi gõ các từ như “cảm ơn” hay “haha”. Hoạt động không cần mạng.</string>
     <string name="aichat__ai__pref_label">Trợ lý AI</string>
     <string name="aichat__ai__pref_summary">Hiện nút AI trên bàn phím để gợi ý trả lời, viết lại và dịch. Cần kết nối mạng.</string>
+    <string name="aichat__telemetry__pref_label">Gửi báo cáo ẩn danh</string>
+    <string name="aichat__telemetry__pref_summary">Giúp sửa lỗi: việc đọc tin nhắn có thành công ở từng app chat không, yêu cầu AI bị lỗi và sự cố ứng dụng. Không bao giờ gửi tin nhắn, danh bạ hay nội dung bạn gõ. Không gắn với tài khoản của bạn.</string>
     <string name="aichat__sticker_suggest__send">Gửi sticker %1$s</string>
     <!-- Keyboard background photo (com.aichat.keyboard.theme.background), on the theme settings screen. -->
     <string name="aichat__keyboard_background__title">Hình nền bàn phím</string>
@@ -340,4 +342,25 @@
     <string name="aichat__training__opt_in_disclosure">Khi bật, các tin nhắn được lưu trên máy chủ DBoard kể từ bây giờ, cả tin của bạn lẫn tin của người bạn đang nhắn, có thể được gửi tới OpenAI để huấn luyện mô hình gợi ý trả lời.\n\n• Chỉ dùng những cuộc trò chuyện được lưu (ví dụ khi bật “Cho phép AIChat ghi nhớ”). Tin nhắn trước lúc bật không bao giờ được dùng.\n• Số điện thoại, email, số thẻ và địa chỉ được che trước. Tài khoản của bạn, tên liên hệ và tên ứng dụng không được gửi đi.\n• Bạn có thể tắt bất cứ lúc nào: khi đó cuộc trò chuyện của bạn không được dùng cho các lần huấn luyện sau. Mô hình đã huấn luyện trước đó không thể quên phần đã học.\n• Chỉ nên bật khi những người bạn nhắn tin không phản đối.</string>
     <string name="aichat__training__opt_in_confirm_action">Bật</string>
     <string name="aichat__training__opt_out_done">Đã tắt. Cuộc trò chuyện của bạn sẽ không được dùng cho các lần huấn luyện sau.</string>
+    <!-- Lượt AI trả trước, chỉ bản GitHub -->
+    <string name="aichat__credits__title">Lượt AI</string>
+    <string name="aichat__credits__summary">Còn {balance} lượt</string>
+    <string name="aichat__credits__balance">{balance} lượt</string>
+    <string name="aichat__credits__explainer">Lượt AI miễn phí được làm mới mỗi ngày. Khi hết, mỗi yêu cầu AI dùng 1 lượt đã mua. Lượt đã mua không hết hạn.</string>
+    <string name="aichat__credits__pack">{credits} lượt</string>
+    <string name="aichat__credits__buy">Mua</string>
+    <string name="aichat__credits__payment_note">Thanh toán bằng chuyển khoản ngân hàng (VietQR) trên trang payOS. Lượt được cộng tự động trong khoảng một phút sau khi chuyển.</string>
+    <string name="aichat__credits__order_pending">Đang chờ chuyển khoản… Thanh toán xong hãy quay lại đây.</string>
+    <string name="aichat__credits__order_paid">Đã nhận thanh toán: cộng {credits} lượt.</string>
+    <string name="aichat__credits__order_cancelled">Đã huỷ thanh toán. Bạn chưa bị trừ tiền.</string>
+    <string name="aichat__credits__order_expired">Liên kết thanh toán đã hết hạn. Hãy bấm Mua lại để lấy liên kết mới.</string>
+    <string name="aichat__credits__unavailable">Hiện chưa mua lượt được.</string>
+    <string name="aichat__ai__error_quota_buy">Hết lượt miễn phí hôm nay. Mua thêm ở Cài đặt › Tài khoản</string>
+    <string name="aichat__ai__report">Báo cáo</string>
+    <string name="aichat__ai__report_sent">Cảm ơn bạn. Nội dung AI này đã được gửi để kiểm duyệt.</string>
+    <string name="aichat__account__delete">Xoá tài khoản</string>
+    <string name="aichat__account__delete_confirm_title">Xoá tài khoản?</string>
+    <string name="aichat__account__delete_confirm_message">Thao tác này xoá vĩnh viễn tài khoản, các cuộc trò chuyện đã lưu, ghi nhớ và số lượt AI chưa dùng. Không thể hoàn tác. Nhập mật khẩu để xác nhận.</string>
+    <string name="aichat__account__delete_confirm_action">Xoá vĩnh viễn</string>
+    <string name="aichat__account__delete_wrong_password">Mật khẩu không đúng. Tài khoản chưa bị xoá.</string>
 </resources>

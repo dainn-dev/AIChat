@@ -13,10 +13,12 @@
   server-side (analytics + quota). Clients do **not** send `source`.
 - **Quota:** metered against the **shared per-user daily reply counter**
   (Free = 20/day; Pro unlimited) — reply, rewrite, and translate all draw on it.
-  Over quota → `429` `QUOTA_EXCEEDED`. Every response carries the live `usage`.
+  Over quota → `429` `QUOTA_EXCEEDED`; over the daily spend cap (Pro) → `402`
+  `SPEND_CAP_EXCEEDED`. Every response carries the live `usage`.
 - **Error envelope (all endpoints):**
   `{ "error": { "code", "message", "details"? } }` — handle `UNAUTHORIZED` (401),
-  validation (400), `QUOTA_EXCEEDED` (429), provider failure `502`.
+  validation (400), `SPEND_CAP_EXCEEDED` (402), `QUOTA_EXCEEDED` (429), provider
+  failure `502`.
 - **Tones:** `Friendly | Funny | Flirty | Professional | Mature`.
 - **Latency:** keep payloads short (trim the conversation) for near-instant UX.
 
@@ -117,6 +119,7 @@ iOS additionally requires **"Allow Full Access"** before any network call.
   | non-blocking error | `502` (provider) / network error |
   | empty/stale clipboard | none — gated client-side, no call |
   | quota / upgrade | `429` `QUOTA_EXCEEDED` (+ `details.limit`) and `usage.replies_used`/`replies_limit` |
+  | spend cap (Pro) | `402` `SPEND_CAP_EXCEEDED` (+ `details.cap_usd`), "try again tomorrow" |
   | signed-out | `401` `UNAUTHORIZED` |
 
 - **QA matrix:** verify clipboard read + text insertion across Instagram,
