@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Chippi Assistant settings</title><link rel="stylesheet" href="../lib/ui.css"></head>
+<body><div class="page">
+<div class="row"><h1 class="grow">Chippi Assistant settings</h1><span id="saved" class="dim" role="status"></span></div>
+<p class="dim">Changes save automatically. Speech and language changes apply the next time you press Start.</p>
+
+<div class="card"><h2>Speech recognition</h2>
+  <label><span>Provider</span><select id="stt_provider"><option value="soniox">Soniox (speech + translation)</option><option value="deepgram">Deepgram + LLM translation</option></select></label>
+  <div data-provider="soniox" class="grid">
+    <label><span>Soniox API key</span><input id="soniox_api_key" type="password" autocomplete="off"></label>
+    <label><span>Model</span><input id="soniox_model"></label>
+    <label><span>Sentence pause (ms, 500–3000)</span><input id="endpoint_delay" type="number" min="500" max="3000" step="100"></label>
+  </div>
+  <div data-provider="deepgram" class="grid">
+    <label><span>Deepgram API key</span><input id="deepgram_api_key" type="password" autocomplete="off"></label>
+    <label><span>Model</span><input id="deepgram_model"></label>
+  </div>
+  <div class="grid">
+    <label><span>Translation</span><select id="translation_type"><option value="one_way">One-way</option><option value="two_way">Two-way</option></select></label>
+    <label data-tt="one_way"><span>Spoken language</span><select id="source_language" data-langs="auto"></select></label>
+    <label data-tt="one_way"><span>Translate to</span><select id="target_language" data-langs></select></label>
+    <label data-tt="two_way"><span>Language A (spoken by others)</span><select id="language_a" data-langs></select></label>
+    <label data-tt="two_way"><span>Language B (yours)</span><select id="language_b" data-langs></select></label>
+  </div>
+  <div class="grid">
+    <label data-provider="soniox"><span>Terms to recognise (one per line)</span><textarea id="terms"></textarea></label>
+    <label><span>Fixed translations (source = target, one per line)</span><textarea id="translation_terms"></textarea></label>
+  </div>
+</div>
+
+<div class="card"><h2>LLM (OpenAI-compatible)</h2>
+  <p class="dim">Used by the copilot, reviews and Deepgram translation.</p>
+  <label><span>URL</span><input id="llm_url" placeholder="https://api.openai.com/v1"></label>
+  <div class="grid"><label><span>Model</span><input id="llm_model"></label>
+  <label><span>API key</span><input id="llm_api_key" type="password" autocomplete="off"></label></div>
+  <div class="row"><button id="btn-test">Grant access &amp; test</button><span id="test-result" class="dim" role="status"></span></div>
+</div>
+
+<div class="card"><h2>Screen reading</h2>
+  <p class="dim">Reads slides, diagrams, charts and code shown in the tab with a vision model. Results join the transcript, so key points and suggestions can use them.</p>
+  <div class="grid">
+    <label><span>Mode (Off ↔ on applies at next Start)</span><select id="vision_mode"><option value="off">Off</option><option value="manual">When I press Read screen</option><option value="auto">Automatically on new slides</option></select></label>
+    <label><span>Vision model</span><input id="vision_model" placeholder="Same as the LLM model"></label>
+    <label><span>Automatic reads per minute (1–10)</span><input id="vision_per_minute" type="number" min="1" max="10"></label>
+  </div>
+  <p class="warn">Each read sends a picture of the tab — including faces, names or chat visible in it — to your LLM. Use "Choose area" to limit it. Pictures are not saved; only the text is.</p>
+</div>
+
+<div class="card"><h2>Copilot</h2>
+  <div class="grid">
+    <label><span>Mode</span><select id="copilot"><option value="off">Off</option><option value="interview">Interview</option><option value="meeting">Meeting</option></select></label>
+    <label data-modes="interview meeting"><span>Answer language</span><select id="suggestion_type"><option value="both">Spoken + translation</option><option value="target">Spoken language</option><option value="translation">My language</option></select></label>
+  </div>
+  <label class="check" data-modes="interview meeting"><input id="early_suggestions" type="checkbox"><span>Early hints while the other side is speaking</span></label>
+  <p class="dim" data-modes="off">Choose Interview or Meeting to set up documents and suggestions.</p>
+  <div data-modes="interview meeting">
+  <h3>Documents</h3><p class="dim">PDF, DOCX, TXT or MD. Stored on this device; relevant excerpts are sent to your LLM.</p>
+  <div id="docs"></div>
+  </div>
+  <div data-modes="interview">
+  <h3>Interview profile</h3>
+  <label><span>Summary about you</span><textarea id="profile_summary"></textarea></label>
+  <label><span>Stories (separate with a blank line)</span><textarea id="profile_stories"></textarea></label>
+  </div>
+</div>
+
+<div class="card"><h2>Subtitle overlay</h2>
+  <label class="check"><input id="overlay_enabled" type="checkbox"><span>Show subtitles on the page</span></label>
+  <label class="check"><input id="show_original" type="checkbox"><span>Show original text</span></label>
+  <div class="grid">
+    <label><span>Font size</span><input id="font_size" type="number" min="12" max="60"></label>
+    <label><span>Lines</span><input id="max_lines" type="number" min="1" max="8"></label>
+    <label><span>Background opacity</span><input id="overlay_opacity" type="range" min="0" max="1" step="0.05"></label>
+  </div>
+</div>
+
+<div class="card"><h2>Privacy</h2>
+  <p class="warn">API keys are stored <strong>unencrypted</strong> in this browser profile. Anyone with access to this profile on this computer can read them. They are never synced to your Google account. Audio is sent to the speech provider you chose, and text and screen pictures to your LLM.</p>
+  <button id="btn-clear" class="danger">Delete all API keys</button>
+</div>
+</div><script type="module" src="options.js"></script></body></html>

@@ -1,0 +1,11 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "noUncheckedIndexedAccess": true,
+    // Imports MyJavis modules (plain JS) from the background.
+    "allowJs": true,
+    "checkJs": false
+  }
+}
