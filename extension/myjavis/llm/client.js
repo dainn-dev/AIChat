@@ -62,11 +62,11 @@ async function post(s, body, signal) {
 }
 
 // `prompt` is a string or an array of OpenAI content parts (text + image).
-function request(s, prompt, maxTokens, temperature, stream) {
+function request(s, prompt, maxTokens, temperature, stream, system) {
     return {
         model: s.llm_model, temperature, max_tokens: maxTokens,
         ...(stream ? { stream: true } : {}),
-        messages: [{ role: 'user', content: prompt }],
+        messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }],
     };
 }
 
@@ -90,8 +90,13 @@ function fromSse(text) {
     return full;
 }
 
-export async function complete(s, prompt, { maxTokens = 400, temperature = 0.5, signal } = {}) {
-    const resp = await post(s, request(s, prompt, maxTokens, temperature, false), withTimeout(signal));
+/**
+ * @param {Record<string, any>} s settings
+ * @param {string | object[]} prompt
+ * @param {{ maxTokens?: number, temperature?: number, signal?: AbortSignal, system?: string }} [options]
+ */
+export async function complete(s, prompt, { maxTokens = 400, temperature = 0.5, signal, system } = {}) {
+    const resp = await post(s, request(s, prompt, maxTokens, temperature, false, system), withTimeout(signal));
     const text = await resp.text();
     let content;
     if (/^\s*(data|event|:)/.test(text)) {

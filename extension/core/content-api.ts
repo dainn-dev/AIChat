@@ -1,7 +1,7 @@
 import type { ChatMessage } from '../adapters/types';
 import { AppError } from './errors';
 import {
-  cleanText, draftPrompt, LANG_NAMES, parseReplies, replyPrompt, tonePrompt, translatePrompt,
+  draftPrompt, extractResult, LANG_NAMES, parseReplies, replyPrompt, tonePrompt, translatePrompt,
   type DraftAction, type Lang, type Tone,
 } from './prompts';
 
@@ -72,7 +72,9 @@ const ACTIONS = new Set<string>(['improve', 'shorten', 'expand', 'proofread', 't
 const MESSAGE_MAX = 4000;
 const CONTEXT_MAX = 20;
 
-const tokensFor = (text: string) => Math.min(4000, 200 + Math.ceil(text.length * 1.5));
+// Room for models that think before answering, so the result is not cut off.
+const tokensFor = (text: string) => Math.min(4000, 800 + Math.ceil(text.length * 2));
+const REASONING_ONLY = 'The model sent its reasoning instead of a result. Try again, or choose a model without reasoning in Settings.';
 
 /** Every field is re-checked: requests come from scripts inside chat pages. */
 export async function handleContentRequest(
@@ -105,7 +107,8 @@ export async function handleContentRequest(
   if ('tone' in request && !TONE_SET.has(request.tone)) throw new AppError('BAD_REQUEST', 'Unknown tone.');
 
   const one = async (prompt: string, text: string): Promise<AiResult> => {
-    const out = cleanText(await complete(prompt, tokensFor(text)));
+    const out = extractResult(await complete(prompt, tokensFor(text)));
+    if (out === null) throw new AppError('LLM_ERROR', REASONING_ONLY);
     return { texts: [out || text] };
   };
   switch (request.type) {
@@ -122,8 +125,8 @@ export async function handleContentRequest(
         .slice(-CONTEXT_MAX)
         .map(({ sender, content }) => ({ sender, content: content.slice(0, MESSAGE_MAX) }));
       if (!conversation.length) throw new AppError('BAD_REQUEST', 'No messages.');
-      const texts = parseReplies(await complete(replyPrompt(conversation, request.tone), 600));
-      if (!texts.length) throw new AppError('LLM_ERROR', 'The LLM returned no suggestions.');
+      const texts = parseReplies(await complete(replyPrompt(conversation, request.tone), 1200));
+      if (!texts.length) throw new AppError('LLM_ERROR', REASONING_ONLY);
       return { texts };
     }
     default:

@@ -16,3 +16,5 @@ input[type=checkbox] { width: auto; } textarea { min-height: 70px; resize: verti
 .page { max-width: 760px; margin: 0 auto; padding: 16px; } .warn { border-left: 3px solid #f08c00; padding-left: 10px; }
 label { display: block; margin: 8px 0; } label > span { display: block; font-size: 12px; color: var(--dim); } label.check { display: flex; gap: 8px; align-items: center; } label.check > span { font-size: 14px; color: inherit; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+.savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.savebar.dirty #dirty { color: #f08c00; }

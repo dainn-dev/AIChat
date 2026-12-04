@@ -24,9 +24,16 @@ function read(input) {
     return input.type === 'password' || input.tagName === 'INPUT' ? input.value.trim() : input.value;
 }
 
+// Typed but not saved yet: never overwritten by fill().
+const dirty = new Set();
+function renderDirty(message) {
+    document.querySelector('.savebar').classList.toggle('dirty', dirty.size > 0);
+    $('dirty').textContent = message ?? (dirty.size ? 'Unsaved changes' : '');
+}
+
 function fill(s) {
     for (const k of fields) {
-        if ($(k) === document.activeElement) continue;
+        if ($(k) === document.activeElement || dirty.has(k)) continue;
         if ($(k).type === 'checkbox') $(k).checked = s[k];
         else $(k).value = s[k];
     }
@@ -39,15 +46,41 @@ function toggleSections() {
     for (const n of document.querySelectorAll('[data-modes]')) n.hidden = !n.dataset.modes.split(' ').includes($('copilot').value);
 }
 
-for (const k of fields) {
-    $(k).addEventListener('change', async () => {
-        toggleSections();
-        const value = read($(k));
-        await saveSettings({ [k]: value });
-        $('saved').textContent = 'Saved';
-        setTimeout(() => { $('saved').textContent = ''; }, 1500);
-    });
+function flash(message) {
+    renderDirty(message);
+    setTimeout(() => renderDirty(), 1500);
 }
+
+for (const k of fields) {
+    $(k).addEventListener('input', () => {
+        dirty.add(k);
+        renderDirty();
+    });
+    const save = async () => {
+        toggleSections();
+        await saveSettings({ [k]: read($(k)) });
+        dirty.delete(k);
+        flash('Saved');
+    };
+    $(k).addEventListener('change', save);
+    // No change event when the text went back to its value at focus (e.g. after Ctrl+S).
+    $(k).addEventListener('blur', () => { if (dirty.has(k)) save(); });
+}
+
+async function saveAll() {
+    const keys = [...dirty];
+    if (keys.length) await saveSettings(Object.fromEntries(keys.map((k) => [k, read($(k))])));
+    keys.forEach((k) => dirty.delete(k));
+    flash('All changes saved');
+}
+$('btn-save').addEventListener('click', () => saveAll().catch((e) => renderDirty(`Not saved: ${e.message}`)));
+document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveAll().catch((err) => renderDirty(`Not saved: ${err.message}`));
+    }
+});
+window.addEventListener('beforeunload', (e) => { if (dirty.size) e.preventDefault(); });
 chrome.storage.onChanged.addListener(async () => fill(await loadSettings()));
 
 $('btn-clear').addEventListener('click', async () => {
@@ -68,6 +101,8 @@ $('btn-test').addEventListener('click', async () => {
     // Must run first: permission prompts need the click's user gesture.
     const granted = await chrome.permissions.request({ origins: [`${url.protocol}//${url.hostname}/*`] });
     await saveSettings(s);
+    ['llm_url', 'llm_model', 'llm_api_key'].forEach((k) => dirty.delete(k));
+    renderDirty();
     out.textContent = granted ? 'Testing…' : 'Access not granted — trying anyway…';
     try {
         await complete(s, 'Reply with the single word: ok', { maxTokens: 200 });

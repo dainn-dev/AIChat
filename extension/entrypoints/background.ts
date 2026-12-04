@@ -13,6 +13,7 @@ import {
   type SettingsStore,
 } from '../core/content-api';
 import { AppError } from '../core/errors';
+import { SYSTEM } from '../core/prompts';
 import {
   dispatchPopup,
   isPopupSender,
@@ -55,7 +56,7 @@ export default defineBackground(() => {
     const { s, configured } = await llm();
     if (!configured) throw new AppError('LLM_NOT_CONFIGURED', 'LLM not configured.');
     try {
-      return await complete(s, prompt, { maxTokens, temperature: 0.4 });
+      return await complete(s, prompt, { maxTokens, temperature: 0.4, system: SYSTEM });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw new AppError('LLM_ERROR', message.slice(0, 200));

@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Chippi Assistant settings</title><link rel="stylesheet" href="../lib/ui.css"></head>
 <body><div class="page">
-<div class="row"><h1 class="grow">Chippi Assistant settings</h1><span id="saved" class="dim" role="status"></span></div>
-<p class="dim">Changes save automatically. Speech and language changes apply the next time you press Start.</p>
+<h1>Chippi Assistant settings</h1>
+<p class="dim">Lists and switches save at once; text fields when you leave them or press Save (Ctrl+S). Speech and language changes apply the next time you press Start.</p>
 
 <div class="card"><h2>Speech recognition</h2>
   <label><span>Provider</span><select id="stt_provider"><option value="soniox">Soniox (speech + translation)</option><option value="deepgram">Deepgram + LLM translation</option></select></label>
@@ -29,7 +29,7 @@
 </div>
 
 <div class="card"><h2>LLM (OpenAI-compatible)</h2>
-  <p class="dim">Used by the copilot, reviews and Deepgram translation.</p>
+  <p class="dim">Used by chat translation, auto-translate and reply suggestions, and by the copilot, reviews and Deepgram translation.</p>
   <label><span>URL</span><input id="llm_url" placeholder="https://api.openai.com/v1"></label>
   <div class="grid"><label><span>Model</span><input id="llm_model"></label>
   <label><span>API key</span><input id="llm_api_key" type="password" autocomplete="off"></label></div>
@@ -78,4 +78,5 @@
   <p class="warn">API keys are stored <strong>unencrypted</strong> in this browser profile. Anyone with access to this profile on this computer can read them. They are never synced to your Google account. Audio is sent to the speech provider you chose, and text and screen pictures to your LLM.</p>
   <button id="btn-clear" class="danger">Delete all API keys</button>
 </div>
+<div class="savebar"><span id="dirty" class="dim grow" role="status"></span><button id="btn-save" class="primary">Save</button></div>
 </div><script type="module" src="options.js"></script></body></html>
