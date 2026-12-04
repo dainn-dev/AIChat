@@ -9,6 +9,8 @@ export enum AiSource {
   Keyboard = 'keyboard',
   Share = 'share',
   Ocr = 'ocr',
+  /** Browser extension: chat tools (`/v1/ext/*`) and live sessions (`/v1/live/*`). */
+  Extension = 'extension',
 }
 
 /**
@@ -24,6 +26,10 @@ export enum AiRequestType {
   Summarize = 'summarize',
   Compose = 'compose',
   Chat = 'chat',
+  /** Live-session copilot: suggestions, hints, review (`/v1/live/*`). */
+  Copilot = 'copilot',
+  /** Reading a screen frame (image input). */
+  Vision = 'vision',
 }
 
 /** Who authored a message in a normalized conversation (DAI-124 §1.2 / FR-P2). */

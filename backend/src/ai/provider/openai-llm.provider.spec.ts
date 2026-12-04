@@ -7,6 +7,8 @@ const baseCfg: LlmConfig = {
   apiKey: 'sk-test',
   requestTimeoutMs: 30000,
   maxRepairRetries: 1,
+  tierModels: {},
+  prices: {},
 };
 
 function mockFetchOnce(payload: unknown, ok = true, status = 200) {
@@ -98,5 +100,101 @@ describe('OpenAiProvider', () => {
     mockFetchOnce({ error: 'bad key' }, false, 401);
     const provider = new OpenAiProvider(baseCfg);
     await expect(provider.complete(reply())).rejects.toThrow(/401/);
+  });
+});
+
+describe('OpenAiProvider images and streaming', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const sse = (chunks: string[]) =>
+    chunks.map((c) => `data: ${c}\n\n`).join('') + 'data: [DONE]\n\n';
+  const chunk = (content: string) =>
+    JSON.stringify({ choices: [{ delta: { content } }], model: 'm1' });
+  const usage = JSON.stringify({
+    choices: [],
+    usage: { prompt_tokens: 5, completion_tokens: 2 },
+  });
+
+  function mockBody(body: string) {
+    const bytes = new TextEncoder().encode(body);
+    // Split mid-line so the parser has to buffer.
+    const parts = [bytes.slice(0, 17), bytes.slice(17)];
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => body,
+      body: {
+        getReader: () => ({
+          read: async () =>
+            parts.length
+              ? { done: false, value: parts.shift() }
+              : { done: true, value: undefined },
+        }),
+      },
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  }
+
+  it('sends images as content parts', async () => {
+    const fetchMock = mockFetchOnce({
+      choices: [{ message: { content: 'x' } }],
+    });
+    await new OpenAiProvider(baseCfg).complete({
+      prompt: {
+        system: 's',
+        user: 'read',
+        images: ['data:image/png;base64,AA=='],
+      },
+      type: AiRequestType.Vision,
+      temperature: 0.2,
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.temperature).toBe(0.2);
+    expect(body.messages[1].content).toEqual([
+      { type: 'text', text: 'read' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
+    ]);
+  });
+
+  it('streams deltas with usage', async () => {
+    const fetchMock = mockBody(sse([chunk('Hel'), chunk('lo'), usage]));
+    const deltas: string[] = [];
+    const result = await new OpenAiProvider(baseCfg).stream(
+      { prompt: { system: 's', user: 'u' }, type: AiRequestType.Copilot },
+      (d) => deltas.push(d),
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      stream: true,
+      stream_options: { include_usage: true },
+    });
+    expect(deltas).toEqual(['Hel', 'lo']);
+    expect(result).toMatchObject({
+      text: 'Hello',
+      model: 'm1',
+      tokensIn: 5,
+      tokensOut: 2,
+    });
+  });
+
+  it('reads an SSE body when the gateway streams unasked', async () => {
+    mockBody(sse([chunk('Xin '), chunk('chào'), usage]));
+    const result = await new OpenAiProvider(baseCfg).complete({
+      prompt: { system: 's', user: 'u' },
+      type: AiRequestType.Translate,
+    });
+    expect(result).toMatchObject({ text: 'Xin chào', tokensIn: 5 });
+  });
+
+  it('fails on an in-stream error', async () => {
+    mockBody(
+      sse([chunk('a'), JSON.stringify({ error: { message: 'overloaded' } })]),
+    );
+    await expect(
+      new OpenAiProvider(baseCfg).stream(
+        { prompt: { system: 's', user: 'u' }, type: AiRequestType.Copilot },
+        () => undefined,
+      ),
+    ).rejects.toThrow(/overloaded/);
   });
 });

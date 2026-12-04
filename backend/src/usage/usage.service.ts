@@ -6,11 +6,45 @@ import { TierLimits, UsageConfig } from '../config/configuration';
 import { UsageSummary } from './dto/usage-summary';
 import { QuotaExceededException } from './exceptions/quota-exceeded.exception';
 import { SpendCapExceededException } from './exceptions/spend-cap-exceeded.exception';
-import { Tier, UsageMetric } from './usage.constants';
+import {
+  METRIC_PERIOD,
+  Tier,
+  UsageMetric,
+  UsagePeriod,
+} from './usage.constants';
 
 /** Returns today's date as a UTC `YYYY-MM-DD` string used to key counters. */
 export function utcDateKey(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
+}
+
+/**
+ * The `usage_date` a counter is kept under: the UTC day, or the 1st of the
+ * UTC month for monthly metrics (one row per month, same table).
+ */
+export function periodKey(period: UsagePeriod, now: Date = new Date()): string {
+  const day = utcDateKey(now);
+  return period === 'month' ? `${day.slice(0, 7)}-01` : day;
+}
+
+const LIMIT_FIELD: Record<
+  UsageMetric,
+  Exclude<keyof TierLimits, 'dailySpendCapMicroUsd'>
+> = {
+  [UsageMetric.Reply]: 'repliesPerDay',
+  [UsageMetric.Screenshot]: 'screenshotsPerDay',
+  [UsageMetric.Assist]: 'assistPerDay',
+  [UsageMetric.Copilot]: 'copilotPerDay',
+  [UsageMetric.Vision]: 'visionPerDay',
+  [UsageMetric.SttSeconds]: 'sttSecondsPerMonth',
+  [UsageMetric.TtsChars]: 'ttsCharsPerMonth',
+};
+
+/** Used and limit (`null` = unlimited) of one metric in its current period. */
+export interface MetricUsage {
+  used: number;
+  limit: number | null;
+  period: UsagePeriod;
 }
 
 /**
@@ -45,48 +79,51 @@ export class UsageService {
 
   private limitsFor(tier: Tier): TierLimits {
     const usage = this.config.getOrThrow<UsageConfig>('usage');
-    return tier === Tier.Pro ? usage.pro : usage.free;
+    // An unknown tier (bad row, old token) gets the most restrictive limits.
+    return usage[tier] ?? usage.free;
   }
 
-  private limitForMetric(tier: Tier, metric: UsageMetric): number | null {
-    const limits = this.limitsFor(tier);
-    return metric === UsageMetric.Reply
-      ? limits.repliesPerDay
-      : limits.screenshotsPerDay;
+  /** The tier's limit for `metric`: `null` unlimited, `0` not included. */
+  limitFor(tier: Tier, metric: UsageMetric): number | null {
+    return this.limitsFor(tier)[LIMIT_FIELD[metric]] ?? null;
   }
 
   /**
-   * Atomically claim one unit of `metric` for today, enforcing the tier limit.
-   * Throws {@link QuotaExceededException} if the limit is already reached.
-   * No-op for unlimited tiers (count is still advanced for reporting).
+   * Atomically claim `amount` units of `metric` in its current period
+   * (day or month), enforcing the tier limit. Throws
+   * {@link QuotaExceededException} if they do not fit. Unlimited tiers still
+   * advance the count, for reporting.
    */
   async reserve(
     userId: string,
     tier: Tier,
     metric: UsageMetric,
     now: Date = new Date(),
+    amount = 1,
   ): Promise<void> {
-    const limit = this.limitForMetric(tier, metric);
-    const date = utcDateKey(now);
+    const limit = this.limitFor(tier, metric);
+    const date = periodKey(METRIC_PERIOD[metric], now);
+    const units = Math.max(1, Math.ceil(amount));
 
-    // A non-positive limit means the action is disabled entirely.
-    if (limit !== null && limit <= 0) {
+    // A non-positive limit means the action is disabled entirely; a single
+    // claim bigger than the whole limit can never fit.
+    if (limit !== null && (limit <= 0 || units > limit)) {
       throw new QuotaExceededException(metric, limit);
     }
 
-    // Conditional atomic increment. On a fresh day the INSERT seeds count=1;
-    // otherwise DO UPDATE bumps the existing row, but only while it is still
-    // under the limit. A finite limit that is already reached updates nothing
-    // and RETURNING yields no row.
-    const guard = limit === null ? '' : 'WHERE usage_counters.count < $4';
-    const params: unknown[] = [userId, metric, date];
+    // Conditional atomic increment. In a fresh period the INSERT seeds the
+    // count; otherwise DO UPDATE bumps the existing row, but only while the
+    // claim still fits under the limit. A claim that does not fit updates
+    // nothing and RETURNING yields no row.
+    const guard = limit === null ? '' : 'WHERE usage_counters.count + $4 <= $5';
+    const params: unknown[] = [userId, metric, date, units];
     if (limit !== null) params.push(limit);
 
     const rows: Array<{ count: number }> = await this.dataSource.query(
       `INSERT INTO usage_counters (user_id, metric, usage_date, count)
-       VALUES ($1, $2, $3, 1)
+       VALUES ($1, $2, $3, $4)
        ON CONFLICT (user_id, metric, usage_date)
-       DO UPDATE SET count = usage_counters.count + 1, updated_at = now()
+       DO UPDATE SET count = usage_counters.count + $4, updated_at = now()
        ${guard}
        RETURNING count`,
       params,
@@ -107,14 +144,16 @@ export class UsageService {
     userId: string,
     metric: UsageMetric,
     now: Date = new Date(),
+    amount = 1,
   ): Promise<void> {
-    const date = utcDateKey(now);
+    const date = periodKey(METRIC_PERIOD[metric], now);
+    const units = Math.max(1, Math.ceil(amount));
     try {
       await this.dataSource.query(
         `UPDATE usage_counters
-            SET count = GREATEST(count - 1, 0), updated_at = now()
+            SET count = GREATEST(count - $4, 0), updated_at = now()
           WHERE user_id = $1 AND metric = $2 AND usage_date = $3`,
-        [userId, metric, date],
+        [userId, metric, date, units],
       );
     } catch (err) {
       this.logger.error(
@@ -125,9 +164,11 @@ export class UsageService {
   }
 
   /**
-   * Reserve a slot, run `work`, and keep the reservation only if it succeeds.
-   * This is the integration point for the AI pipeline: limits are enforced
-   * before `work` runs and the counter nets to "incremented on success".
+   * Check the spend cap, reserve a slot, run `work`, and keep the reservation
+   * only if it succeeds. This is the integration point for the AI pipeline:
+   * limits are enforced before `work` runs and the counter nets to
+   * "incremented on success". The actual spend is recorded per provider call
+   * (`AiRequestLogger` → {@link recordSpend}).
    */
   async runWithQuota<T>(
     userId: string,
@@ -135,12 +176,14 @@ export class UsageService {
     metric: UsageMetric,
     work: () => Promise<T>,
     now: Date = new Date(),
+    amount = 1,
   ): Promise<T> {
-    await this.reserve(userId, tier, metric, now);
+    await this.assertUnderSpendCap(userId, tier, now);
+    await this.reserve(userId, tier, metric, now, amount);
     try {
       return await work();
     } catch (err) {
-      await this.release(userId, metric, now);
+      await this.release(userId, metric, now, amount);
       throw err;
     }
   }
@@ -208,23 +251,52 @@ export class UsageService {
     tier: Tier,
     now: Date = new Date(),
   ): Promise<UsageSummary> {
-    const date = utcDateKey(now);
-    const rows: Array<{ metric: string; count: number }> =
-      await this.dataSource.query(
-        `SELECT metric, count FROM usage_counters
-          WHERE user_id = $1 AND usage_date = $2`,
-        [userId, date],
-      );
+    const day = periodKey('day', now);
+    const month = periodKey('month', now);
+    const rows: Array<{
+      metric: string;
+      usage_date: string | Date;
+      count: number;
+    }> = await this.dataSource.query(
+      // As text: pg would parse a `date` as local midnight, which is the
+      // previous UTC day on servers east of UTC.
+      `SELECT metric, usage_date::text AS usage_date, count FROM usage_counters
+          WHERE user_id = $1 AND usage_date IN ($2, $3)`,
+      [userId, day, month],
+    );
 
-    const used = (metric: UsageMetric): number =>
-      rows.find((r) => r.metric === metric)?.count ?? 0;
+    // pg returns `date` as a string (or Date with custom parsers); tolerate both.
+    const dateOf = (v: string | Date | undefined) =>
+      v === undefined
+        ? undefined
+        : typeof v === 'string'
+          ? v.slice(0, 10)
+          : utcDateKey(v);
+    const used = (metric: UsageMetric): number => {
+      const key = METRIC_PERIOD[metric] === 'month' ? month : day;
+      const row = rows.find(
+        (r) => r.metric === metric && (dateOf(r.usage_date) ?? key) === key,
+      );
+      return Number(row?.count ?? 0);
+    };
 
     const limits = this.limitsFor(tier);
+    const metrics = Object.fromEntries(
+      Object.values(UsageMetric).map((m) => [
+        m,
+        {
+          used: used(m),
+          limit: this.limitFor(tier, m),
+          period: METRIC_PERIOD[m],
+        },
+      ]),
+    ) as Record<UsageMetric, MetricUsage>;
     return {
       replies_used: used(UsageMetric.Reply),
       replies_limit: limits.repliesPerDay,
       screenshots_used: used(UsageMetric.Screenshot),
       screenshots_limit: limits.screenshotsPerDay,
+      metrics,
     };
   }
 }

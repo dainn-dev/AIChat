@@ -4,18 +4,48 @@ import { UsageConfig } from '../config/configuration';
 import { QuotaExceededException } from './exceptions/quota-exceeded.exception';
 import { SpendCapExceededException } from './exceptions/spend-cap-exceeded.exception';
 import { Tier, UsageMetric } from './usage.constants';
-import { UsageService, utcDateKey } from './usage.service';
+import { periodKey, UsageService, utcDateKey } from './usage.service';
 
 const USAGE_CONFIG: UsageConfig = {
   free: {
     repliesPerDay: 20,
     screenshotsPerDay: 5,
+    assistPerDay: 30,
+    copilotPerDay: 0,
+    visionPerDay: 0,
+    sttSecondsPerMonth: 1800,
+    ttsCharsPerMonth: 0,
     dailySpendCapMicroUsd: null,
   },
   pro: {
     repliesPerDay: null,
     screenshotsPerDay: null,
+    assistPerDay: null,
+    copilotPerDay: null,
+    visionPerDay: 200,
+    sttSecondsPerMonth: 144000,
+    ttsCharsPerMonth: 300000,
     dailySpendCapMicroUsd: 20_000_000,
+  },
+  plus: {
+    repliesPerDay: 300,
+    screenshotsPerDay: 50,
+    assistPerDay: 500,
+    copilotPerDay: 200,
+    visionPerDay: 20,
+    sttSecondsPerMonth: 36000,
+    ttsCharsPerMonth: 0,
+    dailySpendCapMicroUsd: 5_000_000,
+  },
+  max: {
+    repliesPerDay: null,
+    screenshotsPerDay: null,
+    assistPerDay: null,
+    copilotPerDay: null,
+    visionPerDay: 200,
+    sttSecondsPerMonth: 144000,
+    ttsCharsPerMonth: 300000,
+    dailySpendCapMicroUsd: 50_000_000,
   },
 };
 
@@ -52,8 +82,8 @@ describe('UsageService', () => {
       expect(query).toHaveBeenCalledTimes(1);
       const [sql, params] = query.mock.calls[0];
       expect(sql).toContain('ON CONFLICT');
-      expect(sql).toContain('usage_counters.count < $4');
-      expect(params).toEqual(['user-1', 'reply', '2026-06-14', 20]);
+      expect(sql).toContain('usage_counters.count + $4 <= $5');
+      expect(params).toEqual(['user-1', 'reply', '2026-06-14', 1, 20]);
     });
 
     it('rejects when the conditional update returns no row (limit reached)', async () => {
@@ -70,8 +100,8 @@ describe('UsageService', () => {
       await service.reserve('user-1', Tier.Pro, UsageMetric.Reply, now);
 
       const [sql, params] = query.mock.calls[0];
-      expect(sql).not.toContain('count <');
-      expect(params).toEqual(['user-1', 'reply', '2026-06-14']);
+      expect(sql).not.toContain('<=');
+      expect(params).toEqual(['user-1', 'reply', '2026-06-14', 1]);
     });
 
     it('rejects a non-positive limit without touching the database', async () => {
@@ -102,8 +132,8 @@ describe('UsageService', () => {
       await service.release('user-1', UsageMetric.Screenshot, now);
 
       const [sql, params] = query.mock.calls[0];
-      expect(sql).toContain('GREATEST(count - 1, 0)');
-      expect(params).toEqual(['user-1', 'screenshot', '2026-06-14']);
+      expect(sql).toContain('GREATEST(count - $4, 0)');
+      expect(params).toEqual(['user-1', 'screenshot', '2026-06-14', 1]);
     });
 
     it('swallows database errors so it never masks the original failure', async () => {
@@ -147,7 +177,7 @@ describe('UsageService', () => {
 
       // reserve + release.
       expect(query).toHaveBeenCalledTimes(2);
-      expect(query.mock.calls[1][0]).toContain('GREATEST(count - 1, 0)');
+      expect(query.mock.calls[1][0]).toContain('GREATEST(count - $4, 0)');
     });
 
     it('does not run the work when the reservation is rejected', async () => {
@@ -208,11 +238,21 @@ describe('UsageService', () => {
 
       const summary = await service.getUsageSummary('user-1', Tier.Free, now);
 
-      expect(summary).toEqual({
+      expect(summary).toMatchObject({
         replies_used: 7,
         replies_limit: 20,
         screenshots_used: 0,
         screenshots_limit: 5,
+      });
+      expect(summary.metrics.reply).toEqual({
+        used: 7,
+        limit: 20,
+        period: 'day',
+      });
+      expect(summary.metrics.copilot).toEqual({
+        used: 0,
+        limit: 0,
+        period: 'day',
       });
     });
 
@@ -224,12 +264,110 @@ describe('UsageService', () => {
 
       const summary = await service.getUsageSummary('user-1', Tier.Pro, now);
 
-      expect(summary).toEqual({
+      expect(summary).toMatchObject({
         replies_used: 50,
         replies_limit: null,
         screenshots_used: 12,
         screenshots_limit: null,
       });
+    });
+
+    it('reads daily metrics from today and monthly ones from the 1st of the month', async () => {
+      query.mockResolvedValue([
+        { metric: 'assist', usage_date: '2026-06-14', count: 3 },
+        { metric: 'assist', usage_date: '2026-06-13', count: 99 },
+        { metric: 'stt_seconds', usage_date: '2026-06-01', count: 600 },
+      ]);
+
+      const summary = await service.getUsageSummary('user-1', Tier.Plus, now);
+
+      expect(query.mock.calls[0][1]).toEqual([
+        'user-1',
+        '2026-06-14',
+        '2026-06-01',
+      ]);
+      expect(summary.metrics.assist).toEqual({
+        used: 3,
+        limit: 500,
+        period: 'day',
+      });
+      expect(summary.metrics.stt_seconds).toEqual({
+        used: 600,
+        limit: 36000,
+        period: 'month',
+      });
+    });
+  });
+
+  describe('plans and periods', () => {
+    const now = new Date('2026-06-14T10:00:00Z');
+
+    it('keys monthly metrics on the 1st of the UTC month', () => {
+      expect(periodKey('month', now)).toBe('2026-06-01');
+      expect(periodKey('day', now)).toBe('2026-06-14');
+    });
+
+    it('reserves several units at once (seconds of audio) against the monthly limit', async () => {
+      query.mockResolvedValue([{ count: 45 }]);
+
+      await service.reserve(
+        'user-1',
+        Tier.Free,
+        UsageMetric.SttSeconds,
+        now,
+        15,
+      );
+
+      const [, params] = query.mock.calls[0];
+      expect(params).toEqual(['user-1', 'stt_seconds', '2026-06-01', 15, 1800]);
+    });
+
+    it('rejects a single claim larger than the whole limit without a query', async () => {
+      await expect(
+        service.reserve('user-1', Tier.Free, UsageMetric.SttSeconds, now, 1801),
+      ).rejects.toBeInstanceOf(QuotaExceededException);
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it('gives each tier its own limits, and an unknown tier the Free ones', () => {
+      expect(service.limitFor(Tier.Free, UsageMetric.Assist)).toBe(30);
+      expect(service.limitFor(Tier.Plus, UsageMetric.Assist)).toBe(500);
+      expect(service.limitFor(Tier.Pro, UsageMetric.Assist)).toBeNull();
+      expect(service.limitFor(Tier.Max, UsageMetric.Vision)).toBe(200);
+      expect(service.limitFor('gold' as Tier, UsageMetric.Assist)).toBe(30);
+    });
+
+    it('checks the spend cap before reserving, and does not reserve over it', async () => {
+      query.mockResolvedValueOnce([{ spent_micro_usd: '20000000' }]);
+      const work = jest.fn();
+
+      await expect(
+        service.runWithQuota('user-1', Tier.Pro, UsageMetric.Assist, work, now),
+      ).rejects.toBeInstanceOf(SpendCapExceededException);
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(work).not.toHaveBeenCalled();
+    });
+
+    it('refunds the same number of units it reserved', async () => {
+      query.mockResolvedValue([{ count: 30 }]);
+      const boom = new Error('stt failed');
+
+      await expect(
+        service.runWithQuota(
+          'user-1',
+          Tier.Free,
+          UsageMetric.SttSeconds,
+          () => Promise.reject(boom),
+          now,
+          30,
+        ),
+      ).rejects.toBe(boom);
+      expect(query.mock.calls[1][1]).toEqual([
+        'user-1',
+        'stt_seconds',
+        '2026-06-01',
+        30,
+      ]);
     });
   });
 });

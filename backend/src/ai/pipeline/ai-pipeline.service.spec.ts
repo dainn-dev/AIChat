@@ -474,3 +474,164 @@ describe('AiPipelineService.chat', () => {
     expect(retriever.retrieve).not.toHaveBeenCalled();
   });
 });
+
+describe('AiPipelineService.completeText', () => {
+  function withModels(
+    tierModels: Record<string, string>,
+    extra: { visionModel?: string; stream?: jest.Mock } = {},
+  ) {
+    const provider = {
+      ...(extra.stream ? { stream: extra.stream } : {}),
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: 'hi',
+        provider: 'test',
+        model: 'x',
+        tokensIn: 1,
+        tokensOut: 1,
+      }),
+    };
+    const config = {
+      getOrThrow: () => ({
+        maxRepairRetries: 0,
+        tierModels,
+        visionModel: extra.visionModel,
+      }),
+    } as unknown as ConfigService;
+    const service = new AiPipelineService(
+      provider as unknown as LlmProvider,
+      new StubMemoryRetriever(),
+      new Normalizer(),
+      new ContextBuilder(),
+      new OutputValidator(),
+      { record: jest.fn() } as unknown as AiRequestLogger,
+      config,
+    );
+    return { service, provider };
+  }
+  const prompt = { system: 's', user: 'u' };
+
+  it("routes the call to the plan's model as plain text", async () => {
+    const { service, provider } = withModels({ pro: 'best-model' });
+    expect(
+      await service.completeText(
+        prompt,
+        AiRequestType.Translate,
+        { source: AiSource.Extension, tier: 'pro' as never },
+        { maxOutputTokens: 900 },
+      ),
+    ).toBe('hi');
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'best-model',
+        expectJson: false,
+        maxOutputTokens: 900,
+      }),
+    );
+  });
+
+  it('leaves the model to the provider when the plan has none', async () => {
+    const { service, provider } = withModels({ pro: 'best-model' });
+    await service.completeText(prompt, AiRequestType.Translate, {
+      source: AiSource.Extension,
+      tier: 'free' as never,
+    });
+    expect(provider.complete.mock.calls[0][0]).not.toHaveProperty('model');
+  });
+});
+
+describe('AiPipelineService.streamText / vision', () => {
+  const ok = (text: string) => ({
+    text,
+    provider: 'test',
+    model: 'x',
+    tokensIn: 1,
+    tokensOut: 1,
+  });
+  function build(provider: Partial<LlmProvider>, visionModel?: string) {
+    const requestLog = { record: jest.fn() };
+    const config = {
+      getOrThrow: () => ({
+        maxRepairRetries: 0,
+        tierModels: { plus: 'plan-model' },
+        visionModel,
+      }),
+    } as unknown as ConfigService;
+    const service = new AiPipelineService(
+      { name: 'test', ...provider } as LlmProvider,
+      new StubMemoryRetriever(),
+      new Normalizer(),
+      new ContextBuilder(),
+      new OutputValidator(),
+      requestLog as unknown as AiRequestLogger,
+      config,
+    );
+    return { service, requestLog };
+  }
+  const prompt = { system: 's', user: 'u' };
+  const ctx = {
+    source: AiSource.Extension,
+    userId: 'u1',
+    tier: 'plus' as never,
+  };
+
+  it('streams deltas and logs the whole call once', async () => {
+    const stream = jest.fn((_req, onDelta: (d: string) => void) => {
+      onDelta('Hel');
+      onDelta('lo');
+      return Promise.resolve(ok('Hello'));
+    });
+    const { service, requestLog } = build({ stream, complete: jest.fn() });
+    const deltas: string[] = [];
+    expect(
+      await service.streamText(prompt, AiRequestType.Copilot, ctx, (d) =>
+        deltas.push(d),
+      ),
+    ).toBe('Hello');
+    expect(deltas).toEqual(['Hel', 'lo']);
+    expect(stream.mock.calls[0][0]).toMatchObject({
+      model: 'plan-model',
+      expectJson: false,
+    });
+    expect(requestLog.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to one delta when the provider cannot stream', async () => {
+    const { service } = build({
+      complete: jest.fn().mockResolvedValue(ok('Whole')),
+    });
+    const deltas: string[] = [];
+    await service.streamText(prompt, AiRequestType.Copilot, ctx, (d) =>
+      deltas.push(d),
+    );
+    expect(deltas).toEqual(['Whole']);
+  });
+
+  it('sends images to the vision model when one is set', async () => {
+    const complete = jest.fn().mockResolvedValue(ok('A slide'));
+    const { service } = build({ complete }, 'eyes');
+    await service.completeText(
+      { ...prompt, images: ['data:image/jpeg;base64,AA=='] },
+      AiRequestType.Vision,
+      ctx,
+    );
+    expect(complete.mock.calls[0][0]).toMatchObject({
+      model: 'eyes',
+      prompt: { images: ['data:image/jpeg;base64,AA=='] },
+    });
+  });
+
+  it('maps a stream failure to a 502 without provider details', async () => {
+    const { service } = build({
+      stream: jest.fn().mockRejectedValue(new Error('key sk-123 rejected')),
+      complete: jest.fn(),
+    });
+    const err = await service
+      .streamText(prompt, AiRequestType.Copilot, ctx, () => undefined)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BadGatewayException);
+    expect(
+      JSON.stringify((err as BadGatewayException).getResponse()),
+    ).not.toContain('sk-123');
+  });
+});

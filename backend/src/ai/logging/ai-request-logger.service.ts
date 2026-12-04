@@ -1,5 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
 import * as Sentry from '@sentry/node';
+import { LlmConfig } from '../../config/configuration';
+import { UsageService } from '../../usage/usage.service';
 import { PosthogService } from '../../observability/posthog.service';
 import { AiRequestType, AiSource } from '../enums/source.enum';
 
@@ -35,7 +39,45 @@ export interface AiRequestRecord {
 export class AiRequestLogger {
   private readonly logger = new Logger(AiRequestLogger.name);
 
-  constructor(private readonly posthog: PosthogService) {}
+  private readonly prices: LlmConfig['prices'];
+  private usage?: UsageService | null;
+
+  /**
+   * `UsageService` is looked up at run time, not injected: importing
+   * `UsageModule` here would make every `AiModule` host (and the DB-less
+   * `ai.e2e-spec`) need a database. Without it, spend is not recorded.
+   */
+  constructor(
+    private readonly posthog: PosthogService,
+    @Optional() config?: ConfigService,
+    @Optional() private readonly moduleRef?: ModuleRef,
+  ) {
+    this.prices = config?.get<LlmConfig>('llm')?.prices ?? {};
+  }
+
+  private spendRecorder(): UsageService | null {
+    if (this.usage === undefined) {
+      try {
+        this.usage =
+          this.moduleRef?.get(UsageService, { strict: false }) ?? null;
+      } catch {
+        this.usage = null;
+      }
+    }
+    return this.usage;
+  }
+
+  /**
+   * Cost of a call in micro-USD from `LLM_PRICES` (USD per million tokens,
+   * which is exactly micro-USD per token). 0 when the model has no price.
+   */
+  costMicroUsd(
+    record: Pick<AiRequestRecord, 'model' | 'tokensIn' | 'tokensOut'>,
+  ): number {
+    const [inPrice, outPrice] = this.prices[record.model] ??
+      this.prices.default ?? [0, 0];
+    return record.tokensIn * inPrice + record.tokensOut * outPrice;
+  }
 
   async record(record: AiRequestRecord): Promise<void> {
     this.logger.log(
@@ -67,6 +109,20 @@ export class AiRequestLogger {
     });
 
     await this.persist(record);
+
+    // Feeds the daily spend cap (`UsageService.assertUnderSpendCap`).
+    const cost = this.costMicroUsd(record);
+    const usage = cost > 0 && record.userId ? this.spendRecorder() : null;
+    if (usage && record.userId) {
+      await usage
+        .recordSpend(record.userId, cost)
+        .catch((err: unknown) =>
+          this.logger.error(
+            `Failed to record spend for ${record.userId}`,
+            err instanceof Error ? err.stack : String(err),
+          ),
+        );
+    }
   }
 
   /**

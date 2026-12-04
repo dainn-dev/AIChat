@@ -50,7 +50,7 @@ export function startAutoTranslate(adapter: SiteAdapter, onState: (s: AutoState)
     const chat = adapter.chatKey();
     show({ state: 'busy', lang });
     try {
-      const { texts } = await askAi({ type: 'ai.draft', text, action: 'translate', lang: s.draftLang });
+      const { texts } = await askAi({ type: 'ai.draft', text, action: 'translate', lang: s.draftLang, auto: true });
       const output = texts[0];
       // The user typed on, or switched chats: their newer text wins.
       if (id !== run || adapter.chatKey() !== chat || !output || readText(composer) !== text) return;

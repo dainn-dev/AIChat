@@ -9,7 +9,7 @@ import { askAi, AskError, getSettings, messageOf, setAutoTranslate, setDraftLang
 import { Consent } from './Consent';
 import {
   CloseIcon, CopyIcon, ExpandIcon, InsertIcon, PenIcon, ReplyIcon, ShrinkIcon, SparkIcon,
-  SpellIcon, ToneIcon, TranslateIcon, WandIcon,
+  SpellIcon, TranslateIcon, WandIcon,
 } from './icons';
 import { dragProps, type DragHandlers } from './drag';
 import { onUserClick } from './mount';
@@ -246,8 +246,9 @@ export function SuggestButton({ adapter, composer, drag }: {
                 </div>
                 <div class="bar">
                   {tones}
-                  <IconButton class="primary" label={`Make it ${TONE_NAMES[tone].toLowerCase()}`} disabled={busy} onClick={onUserClick(() => void run({ type: 'ai.tone', text: readText(composer), tone }))}>
-                    <ToneIcon />
+                  <IconButton class="primary tone-go" label={`Make it ${TONE_NAMES[tone].toLowerCase()}`} disabled={busy} onClick={onUserClick(() => void run({ type: 'ai.tone', text: readText(composer), tone }))}>
+                    <WandIcon size={14} />
+                    <span aria-hidden="true">{TONE_EMOJI[tone]}</span>
                   </IconButton>
                 </div>
               </>

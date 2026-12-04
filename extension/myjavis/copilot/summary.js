@@ -1,6 +1,10 @@
 // Key-point summary of a transcript. Works in every mode, including copilot off.
 
 import { complete } from '../llm/client.js';
+import { api, languages } from '../lib/backend.js';
+
+/** The service takes at most this much dialogue (the latest is kept). */
+const SERVICE_CHARS = 120_000;
 
 const PART_CHARS = 16_000;
 
@@ -40,10 +44,19 @@ export function mergePrompt(summaries, language) {
 
 /** Long transcripts are summarized part by part, then merged. */
 export async function summarize(segments, labels, settings) {
-    if (!settings.llm_url || !settings.llm_model) throw new Error('Configure the LLM in Settings first.');
     const parts = splitDialogue(segments, labels);
     if (!parts.length) throw new Error('Nothing to summarize yet.');
-    const language = settings.translation_type === 'two_way' ? settings.language_b : settings.target_language;
+    const language = languages(settings).reading;
+    if (settings.mode !== 'own') {
+        // The service splits and merges long dialogue itself.
+        const lines = parts.join('\n').split('\n');
+        let dialogue = '';
+        for (let i = lines.length - 1; i >= 0 && dialogue.length + lines[i].length + 1 <= SERVICE_CHARS; i--) {
+            dialogue = dialogue ? `${lines[i]}\n${dialogue}` : lines[i];
+        }
+        return (await api('/v1/live/summary', { dialogue, language })).text.trim();
+    }
+    if (!settings.llm_url || !settings.llm_model) throw new Error('Configure the LLM in Settings first.');
     const ask = (prompt) => complete(settings, prompt, { maxTokens: 1500, temperature: 0.2 });
     const summaries = [];
     for (const part of parts) summaries.push((await ask(summaryPrompt(part, language))).trim());

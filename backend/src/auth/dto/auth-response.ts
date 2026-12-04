@@ -1,5 +1,6 @@
 import { User } from '../entities/user.entity';
 import { Tier } from '../../common/tiers';
+import { UsageSummary } from '../../usage/dto/usage-summary';
 
 /**
  * Client-safe projection of a {@link User}. Deliberately omits `passwordHash`
@@ -10,7 +11,13 @@ export interface PublicUser {
   email: string;
   display_name: string | null;
   tier: Tier;
+  /** When a paid plan ends; null on free or on a plan with no end date. */
+  tier_expires_at: string | null;
   created_at: string;
+  email_verified: boolean;
+  /** False for Google-only accounts until a password is set. */
+  has_password: boolean;
+  google_linked: boolean;
 }
 
 export function toPublicUser(user: User): PublicUser {
@@ -19,7 +26,11 @@ export function toPublicUser(user: User): PublicUser {
     email: user.email,
     display_name: user.displayName,
     tier: user.tier,
+    tier_expires_at: user.tierExpiresAt?.toISOString() ?? null,
     created_at: user.createdAt.toISOString(),
+    email_verified: Boolean(user.emailVerifiedAt),
+    has_password: Boolean(user.passwordHash),
+    google_linked: Boolean(user.googleSub),
   };
 }
 
@@ -63,7 +74,8 @@ export function toSettingsView(user: User): UserSettingsView {
 export interface MeResponse {
   user: PublicUser;
   tier: Tier;
-  usage: UsageView;
+  /** Legacy `*_used`/`*_limit` fields plus `metrics` for every metered action. */
+  usage: UsageSummary;
   settings: UserSettingsView;
 }
 

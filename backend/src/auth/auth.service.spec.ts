@@ -21,13 +21,18 @@ const ZERO_FREE_USAGE: UsageSummary = {
   replies_limit: 20,
   screenshots_used: 0,
   screenshots_limit: 5,
+  metrics: {} as UsageSummary['metrics'],
 };
 
 const AUTH_CONFIG: AuthConfig = {
   jwtAccessSecret: 'test-secret',
   accessTokenTtl: '15m',
   refreshTokenTtlDays: 30,
-  bcryptRounds: 4, // keep hashing fast in tests
+  bcryptRounds: 4,
+  googleClientIds: [],
+  portalUrl: 'http://portal.test',
+  verifyEmailTtlHours: 48,
+  resetPasswordTtlMinutes: 60, // keep hashing fast in tests
 };
 
 /** Minimal in-memory repository double covering the methods AuthService uses. */

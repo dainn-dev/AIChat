@@ -3,10 +3,16 @@ import type { AiResult, ContentRequest, Lang, Settings } from '../core/content-a
 import type { Reply } from '../core/messages';
 
 const ERRORS: Record<string, string> = {
-  LLM_NOT_CONFIGURED: 'No LLM configured. Click the Chippi Assistant icon → Settings.',
+  LLM_NOT_CONFIGURED: 'Your own LLM is not set up. Click the Chippi Assistant icon → Settings.',
   TEXT_TOO_LONG: 'The text is too long.',
   RELOADED: 'The extension was updated. Reload the page.',
 };
+
+/** The background sends user-facing messages for service errors (sign-in, plan, limits). */
+const FROM_BACKGROUND = new Set([
+  'NOT_SIGNED_IN', 'UNAUTHORIZED', 'UPGRADE_REQUIRED', 'QUOTA_EXCEEDED', 'SPEND_CAP_EXCEEDED',
+  'AI_BAD_OUTPUT', 'UPSTREAM_ERROR', 'NETWORK_ERROR', 'CONSENT_REQUIRED',
+]);
 
 export class AskError extends Error {
   constructor(
@@ -15,7 +21,8 @@ export class AskError extends Error {
   ) {
     super(
       ERRORS[code] ??
-        (code === 'LLM_ERROR' && detail ? `LLM error: ${detail}` : 'Something went wrong. Please try again.'),
+        (FROM_BACKGROUND.has(code) && detail ? detail
+          : code === 'LLM_ERROR' && detail ? `LLM error: ${detail}` : 'Something went wrong. Please try again.'),
     );
   }
 }

@@ -1,8 +1,8 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { UsageMetric } from '../usage.constants';
+import { METRIC_PERIOD, UsageMetric } from '../usage.constants';
 
 /**
- * Thrown when a finite daily quota (e.g. Free = 20 replies/day) is reached.
+ * Thrown when a finite quota (e.g. Free = 20 replies/day) is reached.
  *
  * Mapped to HTTP 429 with a stable `QUOTA_EXCEEDED` code. The response object
  * carries `code`/`details`, which `AllExceptionsFilter` surfaces in the common
@@ -10,11 +10,16 @@ import { UsageMetric } from '../usage.constants';
  */
 export class QuotaExceededException extends HttpException {
   constructor(metric: UsageMetric, limit: number) {
+    const period = METRIC_PERIOD[metric];
     super(
       {
         code: 'QUOTA_EXCEEDED',
-        message: `Daily ${metric} limit reached. Upgrade to Pro for more.`,
-        details: { metric, limit, scope: 'daily' },
+        message: `${period === 'month' ? 'Monthly' : 'Daily'} ${metric} limit reached. Upgrade your plan for more.`,
+        details: {
+          metric,
+          limit,
+          scope: period === 'month' ? 'monthly' : 'daily',
+        },
       },
       HttpStatus.TOO_MANY_REQUESTS,
     );

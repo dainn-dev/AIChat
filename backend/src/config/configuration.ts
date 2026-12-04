@@ -6,6 +6,13 @@ export interface AppConfig {
   nodeEnv: string;
   port: number;
   corsOrigins: string[];
+  /** Number of trusted reverse-proxy hops used to resolve `request.ip`. */
+  trustProxyHops: number;
+}
+
+export interface RateLimitConfig {
+  /** HMAC secret used before rate-limit subjects are persisted. */
+  keySecret: string;
 }
 
 export interface DatabaseConfig {
@@ -35,21 +42,31 @@ export interface ObservabilityConfig {
 }
 
 /**
- * Per-tier usage limits. `null` for a dimension means "unlimited".
+ * Per-tier usage limits. `null` for a dimension means "unlimited"; `0` turns
+ * the action off for the tier. Daily counters reset at 00:00 UTC, monthly ones
+ * on the 1st (see `METRIC_PERIOD`).
  *
  * `dailySpendCapMicroUsd` is the per-user, per-day LLM spend ceiling in
- * micro-USD (1e-6 USD). It bounds abuse on the Pro "unlimited" plan
- * (DAI-124 §5.10) even when reply/screenshot counts are uncapped.
+ * micro-USD (1e-6 USD). It bounds abuse on "unlimited" plans (DAI-124 §5.10)
+ * even when counts are uncapped.
  */
 export interface TierLimits {
   repliesPerDay: number | null;
   screenshotsPerDay: number | null;
+  /** Extension chat tools: translate, rewrite, tone, reply suggestions. */
+  assistPerDay: number | null;
+  copilotPerDay: number | null;
+  visionPerDay: number | null;
+  sttSecondsPerMonth: number | null;
+  ttsCharsPerMonth: number | null;
   dailySpendCapMicroUsd: number | null;
 }
 
 export interface UsageConfig {
   free: TierLimits;
+  plus: TierLimits;
   pro: TierLimits;
+  max: TierLimits;
 }
 
 /**
@@ -68,6 +85,18 @@ export interface LlmConfig {
   baseUrl?: string;
   requestTimeoutMs: number;
   maxRepairRetries: number;
+  /**
+   * Model per plan (`LLM_MODEL_FREE` …), sent instead of `replyModel` /
+   * `analysisModel` when the caller knows the user's tier. Unset → default.
+   */
+  tierModels: Partial<Record<'free' | 'plus' | 'pro' | 'max', string>>;
+  /** Model for image input (`LLM_VISION_MODEL`); unset → the plan's model. */
+  visionModel?: string;
+  /**
+   * USD per million tokens, `[input, output]`, by model, to price calls for the
+   * spend cap (`LLM_PRICES` JSON). `default` applies to unlisted models.
+   */
+  prices: Record<string, [number, number]>;
 }
 
 /**
@@ -113,6 +142,23 @@ export interface MemoryConfig {
 }
 
 /** Redis connection for the BullMQ extraction queue (MS-4 / DAI-149). */
+/**
+ * Speech-to-text relay (`/v1/stt/stream`). The server holds the provider key;
+ * clients only see the relay protocol. Provider: `soniox` (transcribes and
+ * translates), `deepgram` (transcribes; the LLM translates) or `stub`
+ * (keyless, deterministic; local/test).
+ */
+export interface SttConfig {
+  provider: 'soniox' | 'deepgram' | 'stub';
+  apiKey?: string;
+  sonioxModel: string;
+  deepgramModel: string;
+  /** Provider price, for the spend cap (`STT_PRICE_PER_HOUR_USD`). */
+  pricePerHourMicroUsd: number;
+  /** Concurrent streams per user (a session streams tab and mic). */
+  maxStreamsPerUser: number;
+}
+
 export interface RedisConfig {
   host: string;
   port: number;
@@ -127,7 +173,64 @@ export interface AuthConfig {
   refreshTokenTtlDays: number;
   /** bcrypt cost factor for password hashing. */
   bcryptRounds: number;
+  /** OAuth client ids whose Google ID tokens are accepted (`GOOGLE_CLIENT_IDS`). */
+  googleClientIds: string[];
+  /** Base URL of the web portal, for links in emails (`PORTAL_URL`). */
+  portalUrl: string;
+  /** Lifetime of an email verification link, in hours. */
+  verifyEmailTtlHours: number;
+  /** Lifetime of a password reset link, in minutes. */
+  resetPasswordTtlMinutes: number;
 }
+
+/**
+ * Outgoing email. `resend` sends through the Resend HTTP API; `log` (no key)
+ * only logs that a message would be sent, never its link.
+ */
+export interface MailConfig {
+  provider: 'resend' | 'log';
+  apiKey?: string;
+  /** Sender, e.g. `Chippi <no-reply@example.com>`. */
+  from: string;
+}
+
+/** A plan length you can buy. Paid plans are prepaid; nothing renews by itself. */
+export type BillingPeriod = 'month' | 'year';
+export type PaidTier = 'plus' | 'pro' | 'max';
+
+/**
+ * Payments through PayOS (VietQR bank transfer). Without the three PayOS keys
+ * checkout answers 503 `BILLING_UNAVAILABLE`; nothing else changes.
+ */
+export interface BillingConfig {
+  payos: {
+    clientId?: string;
+    apiKey?: string;
+    checksumKey?: string;
+    baseUrl: string;
+  };
+  /** VND per period; `null` = not sold (`BILLING_PRICE_<TIER>_<PERIOD>=off`). */
+  prices: Record<PaidTier, Record<BillingPeriod, number | null>>;
+  /** How long a checkout link stays payable. */
+  linkTtlMinutes: number;
+}
+
+/** A VND price: blank → `fallback`, `off`/`none` → null (not sold). */
+const toPrice = (
+  value: string | undefined,
+  fallback: number,
+): number | null => {
+  if (value === undefined || value.trim() === '') return fallback;
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed === 'off' || trimmed === 'none') return null;
+  const n = parseInt(trimmed, 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+const prices = (tier: string, month: number, year: number) => ({
+  month: toPrice(process.env[`BILLING_PRICE_${tier}_MONTH`], month),
+  year: toPrice(process.env[`BILLING_PRICE_${tier}_YEAR`], year),
+});
 
 const toBool = (value: string | undefined, fallback = false): boolean => {
   if (value === undefined) return fallback;
@@ -163,6 +266,79 @@ const toSpendCapMicroUsd = (value: string | undefined): number | null => {
   return Math.round(usd * 1_000_000);
 };
 
+/** A count limit: blank → `fallback`, `unlimited`/`none` → null, else a non-negative integer. */
+const toLimit = (
+  value: string | undefined,
+  fallback: number | null,
+): number | null => {
+  if (value === undefined || value.trim() === '') return fallback;
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed === 'unlimited' || trimmed === 'none') return null;
+  const n = parseInt(trimmed, 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+
+const LIMIT_ENV: Record<
+  Exclude<keyof TierLimits, 'dailySpendCapMicroUsd'>,
+  string
+> = {
+  repliesPerDay: 'REPLIES_PER_DAY',
+  screenshotsPerDay: 'SCREENSHOTS_PER_DAY',
+  assistPerDay: 'ASSIST_PER_DAY',
+  copilotPerDay: 'COPILOT_PER_DAY',
+  visionPerDay: 'VISION_PER_DAY',
+  sttSecondsPerMonth: 'STT_SECONDS_PER_MONTH',
+  ttsCharsPerMonth: 'TTS_CHARS_PER_MONTH',
+};
+
+/** One tier's limits: `USAGE_<TIER>_<LIMIT>` env vars over the plan defaults. */
+function tierLimits(tier: string, defaults: TierLimits): TierLimits {
+  const out = { ...defaults };
+  for (const [key, name] of Object.entries(LIMIT_ENV) as [
+    keyof typeof LIMIT_ENV,
+    string,
+  ][]) {
+    out[key] = toLimit(process.env[`USAGE_${tier}_${name}`], defaults[key]);
+  }
+  const cap = process.env[`USAGE_${tier}_DAILY_SPEND_CAP_USD`];
+  if (cap !== undefined) out.dailySpendCapMicroUsd = toSpendCapMicroUsd(cap);
+  return out;
+}
+
+/** `LLM_PRICES` JSON: `{"model": [inUsdPerMTok, outUsdPerMTok], "default": [..]}`. */
+function toPrices(value: string | undefined): Record<string, [number, number]> {
+  if (!value?.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    const out: Record<string, [number, number]> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [model, pair] of Object.entries(parsed)) {
+        if (
+          Array.isArray(pair) &&
+          pair.length === 2 &&
+          pair.every((n) => Number.isFinite(n) && n >= 0)
+        ) {
+          out[model] = [pair[0] as number, pair[1] as number];
+        }
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** `STT_PROVIDER`, else the provider whose key is set, else the stub. */
+function sttProvider(): SttConfig['provider'] {
+  const explicit = process.env.STT_PROVIDER?.trim();
+  if (explicit === 'soniox' || explicit === 'deepgram' || explicit === 'stub') {
+    return explicit;
+  }
+  if (process.env.SONIOX_API_KEY?.trim()) return 'soniox';
+  if (process.env.DEEPGRAM_API_KEY?.trim()) return 'deepgram';
+  return 'stub';
+}
+
 export default () => ({
   app: {
     nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -171,7 +347,16 @@ export default () => ({
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
+    trustProxyHops: toInt(process.env.TRUST_PROXY_HOPS, 0),
   } satisfies AppConfig,
+  rateLimit: {
+    // A separate secret is preferable. Falling back to the JWT secret keeps
+    // local/test bootable while still making stored subjects non-reversible.
+    keySecret:
+      process.env.RATE_LIMIT_KEY_SECRET?.trim() ||
+      process.env.JWT_ACCESS_SECRET ||
+      'dev-rate-limit-secret-change-me',
+  } satisfies RateLimitConfig,
   database: {
     url: process.env.DATABASE_URL,
     host: process.env.DATABASE_HOST ?? 'localhost',
@@ -198,22 +383,50 @@ export default () => ({
     posthogHost: process.env.POSTHOG_HOST ?? 'https://us.i.posthog.com',
   } satisfies ObservabilityConfig,
   usage: {
-    free: {
-      repliesPerDay: toInt(process.env.USAGE_FREE_REPLIES_PER_DAY, 20),
-      screenshotsPerDay: toInt(process.env.USAGE_FREE_SCREENSHOTS_PER_DAY, 5),
-      // Free tier is bounded by counts; no separate spend cap unless set.
-      dailySpendCapMicroUsd: toSpendCapMicroUsd(
-        process.env.USAGE_FREE_DAILY_SPEND_CAP_USD,
-      ),
-    },
-    pro: {
+    // Defaults follow the published plans; every number is overridable.
+    free: tierLimits('FREE', {
+      repliesPerDay: 20,
+      screenshotsPerDay: 5,
+      assistPerDay: 30,
+      copilotPerDay: 0,
+      visionPerDay: 0,
+      sttSecondsPerMonth: 30 * 60,
+      ttsCharsPerMonth: 0,
+      // Bounds what counts do not: live subtitles are uncounted.
+      dailySpendCapMicroUsd: 1_000_000,
+    }),
+    plus: tierLimits('PLUS', {
+      repliesPerDay: 300,
+      screenshotsPerDay: 50,
+      assistPerDay: 500,
+      // Hints fire after each remark of the other side during a meeting.
+      copilotPerDay: 1000,
+      visionPerDay: 20,
+      sttSecondsPerMonth: 10 * 3600,
+      ttsCharsPerMonth: 0,
+      dailySpendCapMicroUsd: 5_000_000,
+    }),
+    pro: tierLimits('PRO', {
       repliesPerDay: null,
       screenshotsPerDay: null,
+      assistPerDay: null,
+      copilotPerDay: null,
+      visionPerDay: 200,
+      sttSecondsPerMonth: 40 * 3600,
+      ttsCharsPerMonth: 300_000,
       // Default Pro abuse ceiling: $20/user/day. Set to "unlimited" to disable.
-      dailySpendCapMicroUsd: toSpendCapMicroUsd(
-        process.env.USAGE_PRO_DAILY_SPEND_CAP_USD ?? '20',
-      ),
-    },
+      dailySpendCapMicroUsd: 20_000_000,
+    }),
+    max: tierLimits('MAX', {
+      repliesPerDay: null,
+      screenshotsPerDay: null,
+      assistPerDay: null,
+      copilotPerDay: null,
+      visionPerDay: 500,
+      sttSecondsPerMonth: 100 * 3600,
+      ttsCharsPerMonth: 1_000_000,
+      dailySpendCapMicroUsd: 50_000_000,
+    }),
   } satisfies UsageConfig,
   llm: {
     // Decision #1: default to the OpenAI-compatible provider when a key is
@@ -230,6 +443,14 @@ export default () => ({
       10,
     ),
     maxRepairRetries: parseInt(process.env.LLM_MAX_REPAIR_RETRIES ?? '1', 10),
+    tierModels: {
+      free: process.env.LLM_MODEL_FREE?.trim() || undefined,
+      plus: process.env.LLM_MODEL_PLUS?.trim() || undefined,
+      pro: process.env.LLM_MODEL_PRO?.trim() || undefined,
+      max: process.env.LLM_MODEL_MAX?.trim() || undefined,
+    },
+    visionModel: process.env.LLM_VISION_MODEL?.trim() || undefined,
+    prices: toPrices(process.env.LLM_PRICES),
   } satisfies LlmConfig,
   embedding: {
     // Mirrors the LLM provider resolution: `openai` when a key is present
@@ -270,6 +491,20 @@ export default () => ({
       200,
     ),
   } satisfies MemoryConfig,
+  stt: {
+    provider: sttProvider(),
+    apiKey:
+      process.env.STT_API_KEY?.trim() ||
+      process.env.SONIOX_API_KEY?.trim() ||
+      process.env.DEEPGRAM_API_KEY?.trim() ||
+      undefined,
+    sonioxModel: process.env.STT_SONIOX_MODEL?.trim() || 'stt-rt-v4',
+    deepgramModel: process.env.STT_DEEPGRAM_MODEL?.trim() || 'nova-3',
+    pricePerHourMicroUsd: Math.round(
+      (parseFloat(process.env.STT_PRICE_PER_HOUR_USD ?? '') || 0) * 1_000_000,
+    ),
+    maxStreamsPerUser: toInt(process.env.STT_MAX_STREAMS_PER_USER, 2),
+  } satisfies SttConfig,
   redis: {
     host: process.env.REDIS_HOST ?? 'localhost',
     port: toInt(process.env.REDIS_PORT, 6379),
@@ -287,5 +522,37 @@ export default () => ({
       10,
     ),
     bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS ?? '10', 10),
+    googleClientIds: (process.env.GOOGLE_CLIENT_IDS ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+    portalUrl: (process.env.PORTAL_URL || 'http://localhost:3001').replace(
+      /\/+$/,
+      '',
+    ),
+    verifyEmailTtlHours: toInt(process.env.VERIFY_EMAIL_TTL_HOURS, 48),
+    resetPasswordTtlMinutes: toInt(process.env.RESET_PASSWORD_TTL_MINUTES, 60),
   } satisfies AuthConfig,
+  mail: {
+    provider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'log',
+    apiKey: process.env.RESEND_API_KEY?.trim() || undefined,
+    from: process.env.MAIL_FROM?.trim() || 'Chippi <no-reply@localhost>',
+  } satisfies MailConfig,
+  billing: {
+    payos: {
+      clientId: process.env.PAYOS_CLIENT_ID?.trim() || undefined,
+      apiKey: process.env.PAYOS_API_KEY?.trim() || undefined,
+      checksumKey: process.env.PAYOS_CHECKSUM_KEY?.trim() || undefined,
+      baseUrl: (
+        process.env.PAYOS_BASE_URL?.trim() || 'https://api-merchant.payos.vn'
+      ).replace(/\/+$/, ''),
+    },
+    // Placeholder prices until the real ones are set: a year costs 10 months.
+    prices: {
+      plus: prices('PLUS', 99_000, 990_000),
+      pro: prices('PRO', 249_000, 2_490_000),
+      max: prices('MAX', 399_000, 3_990_000),
+    },
+    linkTtlMinutes: toInt(process.env.BILLING_LINK_TTL_MINUTES, 15),
+  } satisfies BillingConfig,
 });

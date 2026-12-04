@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { LlmConfig } from '../../config/configuration';
 import {
   LLM_PROVIDER,
+  LlmCompletionRequest,
   LlmCompletionResult,
   LlmProvider,
   LlmPrompt,
@@ -38,6 +39,7 @@ import { RewriteMode } from '../enums/rewrite-mode.enum';
 import { OutputLang } from '../enums/output-lang.enum';
 import { StickerTag } from '../enums/sticker-tag';
 import { AiRequestType, AiSource } from '../enums/source.enum';
+import { Tier } from '../../common/tiers';
 
 export interface PipelineContext {
   source: AiSource;
@@ -45,6 +47,18 @@ export interface PipelineContext {
   conversationId?: string;
   /** Active contact for memory scoping (MS-3); optional, defaults to global. */
   contactLabel?: string;
+  /** The user's plan: picks the plan's model (`LLM_MODEL_<TIER>`) when set. */
+  tier?: Tier;
+}
+
+/** Options of a plain-text call ({@link AiPipelineService.completeText}). */
+export interface TextCallOptions {
+  maxOutputTokens?: number;
+  temperature?: number;
+  /** Longer than `LLM_REQUEST_TIMEOUT_MS`, for long outputs. */
+  timeoutMs?: number;
+  /** Aborts the upstream call (client disconnected). */
+  signal?: AbortSignal;
 }
 
 export interface ReplyInput {
@@ -130,6 +144,8 @@ export const PLAIN_TEXT_TYPES: ReadonlySet<AiRequestType> = new Set([
   AiRequestType.Summarize,
   AiRequestType.Compose,
   AiRequestType.Chat,
+  AiRequestType.Copilot,
+  AiRequestType.Vision,
 ]);
 
 /**
@@ -143,6 +159,8 @@ export const PLAIN_TEXT_TYPES: ReadonlySet<AiRequestType> = new Set([
 export class AiPipelineService {
   private readonly logger = new Logger(AiPipelineService.name);
   private readonly maxRepairRetries: number;
+  private readonly tierModels: LlmConfig['tierModels'];
+  private readonly visionModel?: string;
 
   constructor(
     @Inject(LLM_PROVIDER) private readonly provider: LlmProvider,
@@ -155,6 +173,8 @@ export class AiPipelineService {
   ) {
     const llm = config.getOrThrow<LlmConfig>('llm');
     this.maxRepairRetries = Math.max(0, llm.maxRepairRetries);
+    this.tierModels = llm.tierModels ?? {};
+    this.visionModel = llm.visionModel?.trim() || undefined;
   }
 
   async generateReplies(
@@ -401,21 +421,83 @@ export class AiPipelineService {
     return { parsed: null, result: lastResult!, status: 'degraded' };
   }
 
+  /**
+   * One plain-text provider call for a caller that builds its own prompt (the
+   * browser extension's chat tools and live-session features). Logged, priced
+   * and routed to the plan's model like every pipeline call; the caller
+   * validates the text.
+   */
+  async completeText(
+    prompt: LlmPrompt,
+    type: AiRequestType,
+    ctx: PipelineContext,
+    options: TextCallOptions = {},
+  ): Promise<string> {
+    const { result } = await this.complete(prompt, type, ctx, false, {
+      expectJson: false,
+      ...options,
+    });
+    return result.text;
+  }
+
+  /**
+   * {@link completeText}, streamed: `onDelta` gets each piece of text as it
+   * arrives. Providers without streaming deliver the whole text as one piece.
+   */
+  async streamText(
+    prompt: LlmPrompt,
+    type: AiRequestType,
+    ctx: PipelineContext,
+    onDelta: (delta: string) => void,
+    options: TextCallOptions = {},
+  ): Promise<string> {
+    const { result } = await this.complete(prompt, type, ctx, false, {
+      expectJson: false,
+      ...options,
+      onDelta,
+    });
+    return result.text;
+  }
+
   /** Single provider call wrapped in timing + audit logging. */
   private async complete(
     prompt: LlmPrompt,
     type: AiRequestType,
     ctx: PipelineContext,
     isRetry = false,
+    options: TextCallOptions & {
+      expectJson?: boolean;
+      onDelta?: (delta: string) => void;
+    } = {},
   ): Promise<{ result: LlmCompletionResult }> {
     const startedAt = Date.now();
     try {
-      const result = await this.provider.complete({
+      const model =
+        (type === AiRequestType.Vision ? this.visionModel : undefined) ??
+        (ctx.tier ? this.tierModels[ctx.tier] : undefined);
+      const { onDelta, expectJson, ...rest } = options;
+      const request: LlmCompletionRequest = {
         prompt,
         type,
         // Reply/analysis expect JSON; the writing tools return plain text.
-        expectJson: !PLAIN_TEXT_TYPES.has(type),
-      });
+        expectJson: expectJson ?? !PLAIN_TEXT_TYPES.has(type),
+        ...(rest.maxOutputTokens
+          ? { maxOutputTokens: rest.maxOutputTokens }
+          : {}),
+        ...(rest.temperature !== undefined
+          ? { temperature: rest.temperature }
+          : {}),
+        ...(rest.timeoutMs ? { timeoutMs: rest.timeoutMs } : {}),
+        ...(rest.signal ? { signal: rest.signal } : {}),
+        ...(model ? { model } : {}),
+      };
+      let result: LlmCompletionResult;
+      if (onDelta && this.provider.stream) {
+        result = await this.provider.stream(request, onDelta);
+      } else {
+        result = await this.provider.complete(request);
+        if (onDelta && result.text) onDelta(result.text);
+      }
       await this.requestLog.record({
         userId: ctx.userId,
         conversationId: ctx.conversationId,

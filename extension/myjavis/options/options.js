@@ -5,6 +5,8 @@ import * as db from '../lib/db.js';
 import { PRESETS } from '../copilot/presets.js';
 import { readDocument } from '../copilot/documents.js';
 import { complete } from '../llm/client.js';
+import { ACCOUNT_URL, BILLING_URL, accountInfo } from '../lib/backend.js';
+import { callSw } from '../lib/dom.js';
 
 for (const sel of document.querySelectorAll('[data-langs]')) {
     if (sel.dataset.langs === 'auto') sel.append(new Option('Detect automatically', 'auto'));
@@ -41,6 +43,7 @@ function fill(s) {
 }
 
 function toggleSections() {
+    for (const n of document.querySelectorAll('[data-own]')) n.hidden = !$('own_keys').checked;
     for (const n of document.querySelectorAll('[data-provider]')) n.hidden = n.dataset.provider !== $('stt_provider').value;
     for (const n of document.querySelectorAll('[data-tt]')) n.hidden = n.dataset.tt !== $('translation_type').value;
     for (const n of document.querySelectorAll('[data-modes]')) n.hidden = !n.dataset.modes.split(' ').includes($('copilot').value);
@@ -81,7 +84,42 @@ document.addEventListener('keydown', (e) => {
     }
 });
 window.addEventListener('beforeunload', (e) => { if (dirty.size) e.preventDefault(); });
-chrome.storage.onChanged.addListener(async () => fill(await loadSettings()));
+chrome.storage.onChanged.addListener(async () => {
+    fill(await loadSettings());
+    renderAccount();
+});
+
+const PLAN_NAMES = { free: 'Free', plus: 'Plus', pro: 'Pro', max: 'Max' };
+const link = (href, text) => el('a', { href, target: '_blank', rel: 'noreferrer' }, text);
+
+async function renderAccount() {
+    const box = $('account');
+    let a;
+    try {
+        a = await accountInfo();
+    } catch (err) {
+        box.replaceChildren(el('span', { className: 'dim' }, err.message));
+        return;
+    }
+    if (!a.signedIn) {
+        box.replaceChildren(
+            el('span', { className: 'grow dim' }, 'Not signed in. Sign in to use translation, replies, subtitles and the copilot.'),
+            el('button', { className: 'primary', onclick: () => callSw('signIn') }, 'Sign in'),
+        );
+    } else {
+        box.replaceChildren(
+            el('span', { className: 'grow' }, el('strong', {}, a.email), ` · ${PLAN_NAMES[a.tier] || a.tier} plan`),
+            link(BILLING_URL, a.tier === 'free' ? 'Upgrade' : 'Plan & billing'),
+            link(ACCOUNT_URL, 'Account'),
+            el('button', { onclick: async () => { await callSw('signOut'); renderAccount(); } }, 'Sign out'),
+        );
+    }
+    // Own keys need the Max plan; the switch stays visible so it can be turned off.
+    const max = a.tier === 'max';
+    $('own_keys').disabled = !max && !$('own_keys').checked;
+    $('own-keys-plan').hidden = max;
+    $('own-keys-plan').textContent = max ? '' : 'Available on the Max plan. While you are on another plan, Chippi\'s service is used.';
+}
 
 $('btn-clear').addEventListener('click', async () => {
     if (!confirm('Delete all stored API keys?')) return;
@@ -141,3 +179,4 @@ async function renderDocs() {
 
 fill(await loadSettings());
 renderDocs();
+renderAccount();

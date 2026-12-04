@@ -3,6 +3,13 @@
 // may kill it at any time.
 
 import { loadSettings, missingConfig } from './lib/settings.js';
+import * as auth from './lib/auth.js';
+import { CONNECT_URL, runtimeSettings, useLocalAuth } from './lib/backend.js';
+import { PORTAL_URL } from './lib/config.js';
+
+// This worker holds the sign-in; pages and the offscreen session ask it.
+useLocalAuth(auth);
+const sessionSettings = () => runtimeSettings(loadSettings);
 
 const OFFSCREEN = 'offscreen/offscreen.html';
 const OVERLAY_EVENTS = new Set(['state', 'segment', 'provisional']);
@@ -59,9 +66,13 @@ async function start({ tabId }) {
     if (starting) throw new Error('Already starting…');
     starting = true;
     try {
-        const settings = await loadSettings();
-        const missing = missingConfig(settings);
-        if (missing) throw new Error(missing);
+        const settings = await sessionSettings();
+        if (settings.mode === 'own') {
+            const missing = missingConfig(settings);
+            if (missing) throw new Error(missing);
+        } else if (!settings.signedIn) {
+            throw new Error('Sign in to Chippi first: click the Chippi Assistant icon, then Sign in.');
+        }
         if (await hasOffscreen()) {
             if (await callOffscreen('snapshot')) throw new Error('A session is already running.');
             await closeOffscreen();
@@ -99,6 +110,11 @@ const handlers = {
     overlay: ({ tabId, action }) => chrome.tabs.sendMessage(tabId, { to: 'ui', type: 'overlay', action }).catch(() => null),
     hold: ({ on }) => callOffscreen('hold', { on }),
     ended: closeOffscreen,
+    // Extension pages only (checked below); content scripts never get a token.
+    token: ({ force }) => auth.accessToken({ force: force === true }),
+    account: () => auth.account(),
+    signOut: () => auth.signOut(),
+    signIn: () => chrome.tabs.create({ url: CONNECT_URL }).then(() => null),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -126,9 +142,26 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
     }
 });
 
+// The portal's /connect-extension page hands over a sign-in
+// (externally_connectable lists only the portal origin; checked again here).
+chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
+    if (sender.origin !== PORTAL_URL) return false;
+    if (msg?.type === 'chippi.ping') {
+        reply({ ok: true });
+        return false;
+    }
+    if (msg?.type !== 'chippi.connect') return false;
+    auth.signIn(msg).then(
+        (email) => reply({ ok: true, email }),
+        () => reply({ ok: false }),
+    );
+    return true;
+});
+
 chrome.storage.onChanged.addListener(async (_changes, area) => {
     if (area !== 'local') return;
-    const settings = await loadSettings();
+    const settings = await sessionSettings().catch(() => null);
+    if (!settings) return;
     const snap = await callOffscreen('snapshot').catch(() => null);
     if (!snap) return;
     if (settings.overlay_enabled && !snap.state.display.enabled) await injectOverlay(snap.state.tabId);

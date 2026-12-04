@@ -18,7 +18,11 @@ it.each([
 it('the popup turns auto-translate on (with consent) and off', async () => {
   let s: Settings = { targetLang: 'vi', draftLang: 'en', autoTranslate: false, consent: false };
   const store = { get: async () => s, update: async (p: Partial<Settings>) => void (s = { ...s, ...p }) };
-  const llm = async () => ({ configured: true, model: 'm' });
+  const llm = {
+    status: async () => ({ signedIn: true, email: 'a@b.c', tier: 'plus' as const, ownKeys: false, usage: null }),
+    signIn: async () => undefined,
+    signOut: async () => undefined,
+  };
   await dispatchPopup(llm, store, { type: 'settings.setInputLang', lang: 'ja' });
   expect(s).toMatchObject({ draftLang: 'ja', autoTranslate: true, consent: true });
   await dispatchPopup(llm, store, { type: 'settings.setInputLang', lang: 'off' });

@@ -7,7 +7,7 @@ import {
 
 export { TONES, type DraftAction, type Lang, type Tone } from './prompts';
 
-/** Your own LLM: no backend limit, but keep requests reasonable. */
+/** The service's limit (backend /v1/ext/*); kept for own keys too. */
 export const TEXT_MAX = 8000;
 
 export const LANGS: Record<Lang, string> = {
@@ -25,7 +25,7 @@ export interface Settings {
   draftLang: Lang;
   /** Translate the chat input into `draftLang` once you stop typing. */
   autoTranslate: boolean;
-  /** The user agreed that text is sent to their LLM (on click, or as auto-translate). */
+  /** The user agreed that text is sent for AI processing (on click, or as auto-translate). */
   consent: boolean;
 }
 
@@ -38,12 +38,60 @@ export type ContentRequest =
   | { type: 'ai.translate'; text: string; lang: Lang }
   | { type: 'ai.reply'; conversation: ChatMessage[]; tone: Tone }
   | { type: 'ai.tone'; text: string; tone: Tone }
-  | { type: 'ai.draft'; text: string; action: DraftAction; lang: Lang };
+  /** `auto`: sent by auto-translate, not by a click (a paid-plan feature). */
+  | { type: 'ai.draft'; text: string; action: DraftAction; lang: Lang; auto?: boolean };
 
 export interface AiResult { texts: string[] }
 
-/** Sends one prompt to the LLM configured in Settings; returns its text. */
+export type Turn = { sender: 'me' | 'them'; content: string };
+
+/** The chat tools, through the Chippi service or the user's own LLM. Inputs are already checked. */
+export interface AiTools {
+  translate(text: string, lang: Lang): Promise<string[]>;
+  tone(text: string, tone: Tone): Promise<string[]>;
+  draft(text: string, action: DraftAction, lang: Lang, auto: boolean): Promise<string[]>;
+  reply(conversation: Turn[], tone: Tone): Promise<string[]>;
+}
+
+/** Sends one prompt to the user's own LLM (Max plan); returns its text. */
 export type Complete = (prompt: string, maxTokens: number) => Promise<string>;
+
+/** Posts to the Chippi service; resolves with its JSON answer. */
+export type Post = (path: string, body: unknown) => Promise<{ texts: string[] }>;
+
+/** The chat tools through the service: it builds the prompts and meters the plan. */
+export function serviceTools(post: Post): AiTools {
+  const texts = async (path: string, body: unknown) => (await post(path, body)).texts;
+  return {
+    translate: (text, lang) => texts('/v1/ext/translate', { text, lang, auto: false }),
+    tone: (text, tone) => texts('/v1/ext/tone', { text, tone }),
+    // Auto-translate goes to /translate, where the plan check for it lives.
+    draft: (text, action, lang, auto) =>
+      auto && action === 'translate'
+        ? texts('/v1/ext/translate', { text, lang, auto: true })
+        : texts('/v1/ext/draft', { text, action, lang }),
+    reply: (conversation, tone) => texts('/v1/ext/reply', { conversation, tone }),
+  };
+}
+
+/** The chat tools on the user's own LLM: prompts are built here. */
+export function localTools(complete: Complete): AiTools {
+  const one = async (prompt: string, text: string) => {
+    const out = extractResult(await complete(prompt, tokensFor(text)));
+    if (out === null) throw new AppError('LLM_ERROR', REASONING_ONLY);
+    return [out || text];
+  };
+  return {
+    translate: (text, lang) => one(translatePrompt(text, lang), text),
+    tone: (text, tone) => one(tonePrompt(text, tone), text),
+    draft: (text, action, lang) => one(draftPrompt(text, action, lang), text),
+    reply: async (conversation, tone) => {
+      const texts = parseReplies(await complete(replyPrompt(conversation, tone), 1200));
+      if (!texts.length) throw new AppError('LLM_ERROR', REASONING_ONLY);
+      return texts;
+    },
+  };
+}
 
 export interface SettingsStore {
   get(): Promise<Settings>;
@@ -78,7 +126,7 @@ const REASONING_ONLY = 'The model sent its reasoning instead of a result. Try ag
 
 /** Every field is re-checked: requests come from scripts inside chat pages. */
 export async function handleContentRequest(
-  complete: Complete,
+  tools: AiTools,
   settings: SettingsStore,
   request: ContentRequest,
 ): Promise<Settings | AiResult | void> {
@@ -106,28 +154,21 @@ export async function handleContentRequest(
   if ('lang' in request && !isLang(request.lang)) throw new AppError('BAD_REQUEST', 'Unknown language.');
   if ('tone' in request && !TONE_SET.has(request.tone)) throw new AppError('BAD_REQUEST', 'Unknown tone.');
 
-  const one = async (prompt: string, text: string): Promise<AiResult> => {
-    const out = extractResult(await complete(prompt, tokensFor(text)));
-    if (out === null) throw new AppError('LLM_ERROR', REASONING_ONLY);
-    return { texts: [out || text] };
-  };
   switch (request.type) {
     case 'ai.translate':
-      return one(translatePrompt(request.text, request.lang), request.text);
+      return { texts: await tools.translate(request.text, request.lang) };
     case 'ai.tone':
-      return one(tonePrompt(request.text, request.tone), request.text);
+      return { texts: await tools.tone(request.text, request.tone) };
     case 'ai.draft':
       if (!ACTIONS.has(request.action)) throw new AppError('BAD_REQUEST', 'Unknown action.');
-      return one(draftPrompt(request.text, request.action, request.lang), request.text);
+      return { texts: await tools.draft(request.text, request.action, request.lang, request.auto === true) };
     case 'ai.reply': {
       const conversation = (Array.isArray(request.conversation) ? request.conversation : [])
         .filter((m) => (m?.sender === 'me' || m?.sender === 'them') && typeof m.content === 'string' && m.content)
         .slice(-CONTEXT_MAX)
-        .map(({ sender, content }) => ({ sender, content: content.slice(0, MESSAGE_MAX) }));
+        .map(({ sender, content }) => ({ sender, content: content.slice(0, MESSAGE_MAX) }) as Turn);
       if (!conversation.length) throw new AppError('BAD_REQUEST', 'No messages.');
-      const texts = parseReplies(await complete(replyPrompt(conversation, request.tone), 1200));
-      if (!texts.length) throw new AppError('LLM_ERROR', REASONING_ONLY);
-      return { texts };
+      return { texts: await tools.reply(conversation, request.tone) };
     }
     default:
       throw new AppError('BAD_REQUEST', 'Unknown request.');

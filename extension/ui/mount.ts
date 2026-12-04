@@ -28,6 +28,7 @@ button:focus-visible { outline: 2px solid #4a7dff; }
 .emoji[aria-pressed=true] { border-color: var(--accent); filter: none; opacity: 1; background: var(--soft); }
 .bar select { flex: 1; min-width: 0; padding: 5px 6px; }
 .primary { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: #2451c7; color: #fff; margin-left: auto; }
+.tone-go { width: auto; gap: 3px; padding: 0 8px; font-size: 14px; line-height: 1; }
 .card { display: flex; align-items: flex-start; border: 1px solid var(--line); border-radius: 9px; }
 .card > p { flex: 1; min-width: 0; padding: 6px 4px 6px 9px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; flex-shrink: 0; gap: 2px; padding: 3px; }

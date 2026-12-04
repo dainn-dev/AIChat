@@ -1,15 +1,29 @@
 import { isLang, type Lang, type Settings, type SettingsStore } from './content-api';
 import { AppError } from './errors';
 
-/** What the popup shows about the LLM configured in Settings. */
-export interface LlmStatus {
-  configured: boolean;
-  model: string;
+/** What the popup shows about the Chippi account. */
+export interface AccountStatus {
+  signedIn: boolean;
+  email: string | null;
+  tier: 'free' | 'plus' | 'pro' | 'max' | null;
+  /** Max plan with "Use my own keys" on: calls skip the service. */
+  ownKeys: boolean;
+  /** Today's assists (translate, rewrite, reply); null when unknown. */
+  usage: { used: number; limit: number | null } | null;
+}
+
+export interface AccountActions {
+  status(): Promise<AccountStatus>;
+  /** Opens the portal page that hands the extension a sign-in. */
+  signIn(): Promise<void>;
+  signOut(): Promise<void>;
 }
 
 /** Popup → background requests. Content scripts may not send these. */
 export type PopupRequest =
-  | { type: 'llm.status' }
+  | { type: 'account.status' }
+  | { type: 'account.signIn' }
+  | { type: 'account.signOut' }
   | { type: 'settings.get' }
   | { type: 'settings.setLang'; lang: Lang }
   | { type: 'settings.setInputLang'; lang: Lang | 'off' };
@@ -19,13 +33,17 @@ export type Reply<T> =
   | { ok: false; code: string; message: string };
 
 export function dispatchPopup(
-  llmStatus: () => Promise<LlmStatus>,
+  account: AccountActions,
   settings: SettingsStore,
   request: PopupRequest,
-): Promise<LlmStatus | Settings | void> {
+): Promise<AccountStatus | Settings | void> {
   switch (request.type) {
-    case 'llm.status':
-      return llmStatus();
+    case 'account.status':
+      return account.status();
+    case 'account.signIn':
+      return account.signIn();
+    case 'account.signOut':
+      return account.signOut();
     case 'settings.get':
       return settings.get();
     case 'settings.setLang':

@@ -11,10 +11,15 @@ import { ScreenshotsModule } from './screenshots/screenshots.module';
 import { StorageModule } from './storage/storage.module';
 import { UsageModule } from './usage/usage.module';
 import { KeyboardModule } from './keyboard/keyboard.module';
+import { ExtensionModule } from './extension/extension.module';
+import { LiveModule } from './live/live.module';
+import { SttModule } from './stt/stt.module';
+import { BillingModule } from './billing/billing.module';
 import { MemoryModule } from './memory/memory.module';
 import { ShareModule } from './share/share.module';
 import { MemoriesModule } from './memories/memories.module';
 import { ConversationsModule } from './conversations/conversations.module';
+import { RateLimitModule } from './rate-limit/rate-limit.module';
 
 @Module({
   imports: [
@@ -25,6 +30,7 @@ import { ConversationsModule } from './conversations/conversations.module';
       validate: validateEnv,
     }),
     DatabaseModule,
+    RateLimitModule,
     StorageModule,
     ObservabilityModule,
     HealthModule,
@@ -35,6 +41,10 @@ import { ConversationsModule } from './conversations/conversations.module';
     MemoriesModule,
     ConversationsModule,
     KeyboardModule,
+    ExtensionModule,
+    LiveModule,
+    SttModule,
+    BillingModule,
     ScreenshotsModule,
     ShareModule,
   ],

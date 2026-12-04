@@ -1,6 +1,7 @@
 import { $, el } from '../lib/dom.js';
 import * as db from '../lib/db.js';
 import { toSrt, toText } from '../lib/export.js';
+import { runtimeSettings } from '../lib/backend.js';
 import { loadSettings } from '../lib/settings.js';
 import { presetFor, PLAIN_LABELS } from '../copilot/presets.js';
 import { summarize } from '../copilot/summary.js';
@@ -43,7 +44,7 @@ function renderSession(s) {
         reviewBtn.disabled = true;
         review.replaceChildren(el('p', { className: 'dim' }, 'Reviewing…'));
         try {
-            s.review = await reviewSession(s, await loadSettings());
+            s.review = await reviewSession(s, await runtimeSettings(loadSettings));
             await db.put('sessions', s);
             review.replaceChildren(renderReview(s.review));
         } catch (err) {
@@ -59,7 +60,7 @@ function renderSession(s) {
         summaryBtn.disabled = true;
         summaryBox.replaceChildren(el('p', { className: 'dim' }, 'Summarizing…'));
         try {
-            s.summary = await summarize(s.segments, labels, await loadSettings());
+            s.summary = await summarize(s.segments, labels, await runtimeSettings(loadSettings));
             await db.put('sessions', s);
             showSummary();
         } catch (err) {

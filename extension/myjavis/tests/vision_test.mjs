@@ -48,7 +48,7 @@ test('changes inside the subtitle mask are ignored', () => {
 });
 
 test('readScreen: sends image parts with the vision model, maps NONE, explains 400', async () => {
-    const s = mergeSettings({ llm_url: 'https://h/v1', llm_model: 'm', vision_model: 'v' });
+    const s = { ...mergeSettings({ llm_url: 'https://h/v1', llm_model: 'm', vision_model: 'v' }), mode: 'own' };
     const real = globalThis.fetch;
     let body;
     let reply = 'Title\n- a';
@@ -61,7 +61,7 @@ test('readScreen: sends image parts with the vision model, maps NONE, explains 4
         assert.equal(await readScreen('data:x', s), '');
         globalThis.fetch = async () => new Response('no image support', { status: 400 });
         await assert.rejects(readScreen('data:x', s), /"v" may not read images/);
-        await assert.rejects(readScreen('data:x', mergeSettings()), /Configure/);
+        await assert.rejects(readScreen('data:x', { ...mergeSettings(), mode: 'own' }), /Configure/);
     } finally {
         globalThis.fetch = real;
     }

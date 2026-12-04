@@ -14,7 +14,7 @@ import { AiMessageDto } from '../ai/dto/ai-message.dto';
 import { AiSource, MessageSender } from '../ai/enums/source.enum';
 import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { Tier } from '../common/tiers';
-import { Tier as UsageTier, UsageMetric } from '../usage/usage.constants';
+import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
 import { MEMORY_EXTRACTION_QUEUE, MemoryQueue } from '../memory/memory-queue';
 import { enforceMessageRetention } from '../conversations/message-retention';
@@ -76,7 +76,7 @@ export class ScreenshotsService {
       await this.assertConversationOwned(dto.conversation_id, userId);
     }
 
-    const usageTier = this.toUsageTier(tier);
+    const usageTier = tier;
 
     // Reserve a screenshot slot, then persist; the reservation is released
     // (refunded) automatically if the transaction throws.
@@ -147,7 +147,7 @@ export class ScreenshotsService {
     );
     return {
       ...analysis,
-      usage: await this.usage.getUsageSummary(userId, this.toUsageTier(tier)),
+      usage: await this.usage.getUsageSummary(userId, tier),
     };
   }
 
@@ -331,9 +331,5 @@ export class ScreenshotsService {
     return input
       .map((m) => ({ sender: m.sender, content: m.content.trim() }))
       .filter((m) => m.content.length > 0);
-  }
-
-  private toUsageTier(tier: Tier): UsageTier {
-    return tier === Tier.Pro ? UsageTier.Pro : UsageTier.Free;
   }
 }

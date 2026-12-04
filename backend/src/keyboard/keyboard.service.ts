@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiSource } from '../ai/enums/source.enum';
 import { Tier } from '../common/tiers';
-import { Tier as UsageTier, UsageMetric } from '../usage/usage.constants';
+import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
 import { AuthenticatedUser } from '../auth/jwt-payload';
 import { ConversationsService } from '../conversations/conversations.service';
@@ -53,7 +53,7 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardReplyDto,
   ): Promise<KeyboardReplyResponse> {
-    const tier = this.toUsageTier(user.tier);
+    const tier = user.tier;
     const { replies, stickerTags } = await this.usage.runWithQuota(
       user.sub,
       tier,
@@ -166,7 +166,7 @@ export class KeyboardService {
     user: AuthenticatedUser,
     call: () => Promise<string>,
   ): Promise<KeyboardTextResponse> {
-    const tier = this.toUsageTier(user.tier);
+    const tier = user.tier;
     const text = await this.usage.runWithQuota(
       user.sub,
       tier,
@@ -205,11 +205,7 @@ export class KeyboardService {
     }
   }
 
-  private snapshot(userId: string, tier: UsageTier) {
+  private snapshot(userId: string, tier: Tier) {
     return this.usage.getUsageSummary(userId, tier);
-  }
-
-  private toUsageTier(tier: Tier): UsageTier {
-    return tier === Tier.Pro ? UsageTier.Pro : UsageTier.Free;
   }
 }

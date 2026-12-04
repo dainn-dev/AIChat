@@ -90,10 +90,9 @@ by compliance.
     batches of 100 in that one transaction, and survivors' `source_ref`s are
     re-pointed once at the end. A deadlock victim (`40P01`) is retried once,
     as is `DELETE /conversations/:id`.
-  - **Follow-up (not done):** there is no request throttler in the project, so
-    `PATCH /me/settings` is not rate limited. Each `false` request costs at
-    most the bounded transaction above. Add per-user rate limiting when a
-    throttler is introduced.
+  - **Request bound:** `PATCH /me/settings` is limited to 10 requests per
+    user per minute by the shared PostgreSQL request throttler. Each accepted
+    `false` request still costs at most the bounded transaction above.
 - **Deploy step, run once: legacy opt-out backfill.** Users who opted out
   before this release still hold keyboard conversations/memories from when
   opt-out deleted nothing. After deploying, run once:

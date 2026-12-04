@@ -2,7 +2,8 @@
 // key so they can be wiped separately; never log either object.
 
 export const DEFAULT_SETTINGS = {
-    stt_provider: 'soniox',          // 'soniox' | 'deepgram'
+    own_keys: false,                 // Max plan: use the keys below instead of the Chippi service
+    stt_provider: 'soniox',          // 'soniox' | 'deepgram' (own keys)
     soniox_model: 'stt-rt-v4',
     deepgram_model: 'nova-3',
     audio_source: 'both',            // 'both' | 'tab' | 'mic'
@@ -84,7 +85,7 @@ export function parseTermPairs(text) {
     }).filter((p) => p && p.source && p.target);
 }
 
-/** Error text when the settings can't start a session, else null. */
+/** With own keys (Max): error text when the settings can't start a session, else null. */
 export function missingConfig(s) {
     const llmReady = s.llm_url && s.llm_model;
     if (s.stt_provider === 'deepgram') {

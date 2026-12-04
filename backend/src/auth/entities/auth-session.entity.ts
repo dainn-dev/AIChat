@@ -9,6 +9,8 @@ import {
 } from 'typeorm';
 import { User } from './user.entity';
 
+export type SessionClient = 'web' | 'extension' | 'mobile';
+
 /**
  * Refresh-token store (DAI-124 §2 `auth_sessions`). Each row represents one
  * issued refresh token. We persist only a SHA-256 hash of the opaque token —
@@ -38,6 +40,10 @@ export class AuthSession {
 
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
   revokedAt: Date | null;
+
+  /** Which client holds the session; null for sessions from before phase 3. */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  client: SessionClient | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

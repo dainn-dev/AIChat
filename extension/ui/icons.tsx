@@ -39,10 +39,6 @@ export const ExpandIcon = (p: P) => (
 export const SpellIcon = (p: P) => (
   <Svg {...p}><path d="M3 12l3-8 3 8M4.1 9h3.8M12 4v8h3a2 2 0 0 0 0-4h-3M12 8h2.5a2 2 0 0 0 0-4H12M10 18l3 3 7-7" /></Svg>
 );
-/** Speaker with a waveform: change tone. */
-export const ToneIcon = (p: P) => (
-  <Svg {...p}><path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></Svg>
-);
 export const CopyIcon = (p: P) => (
   <Svg {...p}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></Svg>
 );

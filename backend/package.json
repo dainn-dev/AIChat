@@ -51,7 +51,8 @@
     "posthog-node": "^4.2.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "typeorm": "^0.3.20"
+    "typeorm": "^0.3.20",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.5",
@@ -62,6 +63,7 @@
     "@types/jest": "^29.5.13",
     "@types/node": "^22.7.4",
     "@types/supertest": "^6.0.2",
+    "@types/ws": "^8.18.2",
     "@typescript-eslint/eslint-plugin": "^8.8.0",
     "@typescript-eslint/parser": "^8.8.0",
     "eslint": "^8.57.1",

@@ -4,16 +4,13 @@
 <h1>Chippi Assistant settings</h1>
 <p class="dim">Lists and switches save at once; text fields when you leave them or press Save (Ctrl+S). Speech and language changes apply the next time you press Start.</p>
 
+<div class="card"><h2>Account</h2>
+  <div id="account" class="row" role="status"><span class="dim">Checking…</span></div>
+</div>
+
 <div class="card"><h2>Speech recognition</h2>
-  <label><span>Provider</span><select id="stt_provider"><option value="soniox">Soniox (speech + translation)</option><option value="deepgram">Deepgram + LLM translation</option></select></label>
-  <div data-provider="soniox" class="grid">
-    <label><span>Soniox API key</span><input id="soniox_api_key" type="password" autocomplete="off"></label>
-    <label><span>Model</span><input id="soniox_model"></label>
+  <div class="grid">
     <label><span>Sentence pause (ms, 500–3000)</span><input id="endpoint_delay" type="number" min="500" max="3000" step="100"></label>
-  </div>
-  <div data-provider="deepgram" class="grid">
-    <label><span>Deepgram API key</span><input id="deepgram_api_key" type="password" autocomplete="off"></label>
-    <label><span>Model</span><input id="deepgram_model"></label>
   </div>
   <div class="grid">
     <label><span>Translation</span><select id="translation_type"><option value="one_way">One-way</option><option value="two_way">Two-way</option></select></label>
@@ -23,27 +20,19 @@
     <label data-tt="two_way"><span>Language B (yours)</span><select id="language_b" data-langs></select></label>
   </div>
   <div class="grid">
-    <label data-provider="soniox"><span>Terms to recognise (one per line)</span><textarea id="terms"></textarea></label>
+    <label><span>Terms to recognise (one per line)</span><textarea id="terms"></textarea></label>
     <label><span>Fixed translations (source = target, one per line)</span><textarea id="translation_terms"></textarea></label>
   </div>
 </div>
 
-<div class="card"><h2>LLM (OpenAI-compatible)</h2>
-  <p class="dim">Used by chat translation, auto-translate and reply suggestions, and by the copilot, reviews and Deepgram translation.</p>
-  <label><span>URL</span><input id="llm_url" placeholder="https://api.openai.com/v1"></label>
-  <div class="grid"><label><span>Model</span><input id="llm_model"></label>
-  <label><span>API key</span><input id="llm_api_key" type="password" autocomplete="off"></label></div>
-  <div class="row"><button id="btn-test">Grant access &amp; test</button><span id="test-result" class="dim" role="status"></span></div>
-</div>
 
 <div class="card"><h2>Screen reading</h2>
   <p class="dim">Reads slides, diagrams, charts and code shown in the tab with a vision model. Results join the transcript, so key points and suggestions can use them.</p>
   <div class="grid">
     <label><span>Mode (Off ↔ on applies at next Start)</span><select id="vision_mode"><option value="off">Off</option><option value="manual">When I press Read screen</option><option value="auto">Automatically on new slides</option></select></label>
-    <label><span>Vision model</span><input id="vision_model" placeholder="Same as the LLM model"></label>
     <label><span>Automatic reads per minute (1–10)</span><input id="vision_per_minute" type="number" min="1" max="10"></label>
   </div>
-  <p class="warn">Each read sends a picture of the tab — including faces, names or chat visible in it — to your LLM. Use "Choose area" to limit it. Pictures are not saved; only the text is.</p>
+  <p class="warn">Each read sends a picture of the tab — including faces, names or chat visible in it — to the AI. Use "Choose area" to limit it. Pictures are not saved; only the text is.</p>
 </div>
 
 <div class="card"><h2>Copilot</h2>
@@ -54,7 +43,7 @@
   <label class="check" data-modes="interview meeting"><input id="early_suggestions" type="checkbox"><span>Early hints while the other side is speaking</span></label>
   <p class="dim" data-modes="off">Choose Interview or Meeting to set up documents and suggestions.</p>
   <div data-modes="interview meeting">
-  <h3>Documents</h3><p class="dim">PDF, DOCX, TXT or MD. Stored on this device; relevant excerpts are sent to your LLM.</p>
+  <h3>Documents</h3><p class="dim">PDF, DOCX, TXT or MD. Stored on this device; only relevant excerpts are sent with each suggestion.</p>
   <div id="docs"></div>
   </div>
   <div data-modes="interview">
@@ -74,9 +63,33 @@
   </div>
 </div>
 
+<div class="card"><h2>Own API keys <span class="dim">(Max plan)</span></h2>
+  <p class="dim">Use your own speech and AI accounts instead of Chippi's. Usage then costs you with those providers and does not count against your plan.</p>
+  <label class="check"><input id="own_keys" type="checkbox"><span>Use my own keys</span></label>
+  <p id="own-keys-plan" class="dim" hidden></p>
+  <div data-own>
+    <label><span>Speech provider</span><select id="stt_provider"><option value="soniox">Soniox (speech + translation)</option><option value="deepgram">Deepgram + LLM translation</option></select></label>
+    <div data-provider="soniox" class="grid">
+      <label><span>Soniox API key</span><input id="soniox_api_key" type="password" autocomplete="off"></label>
+      <label><span>Model</span><input id="soniox_model"></label>
+    </div>
+    <div data-provider="deepgram" class="grid">
+      <label><span>Deepgram API key</span><input id="deepgram_api_key" type="password" autocomplete="off"></label>
+      <label><span>Model</span><input id="deepgram_model"></label>
+    </div>
+    <h3>LLM (OpenAI-compatible)</h3>
+    <label><span>URL</span><input id="llm_url" placeholder="https://api.openai.com/v1"></label>
+    <div class="grid"><label><span>Model</span><input id="llm_model"></label>
+    <label><span>API key</span><input id="llm_api_key" type="password" autocomplete="off"></label>
+    <label><span>Vision model</span><input id="vision_model" placeholder="Same as the LLM model"></label></div>
+    <div class="row"><button id="btn-test">Grant access &amp; test</button><span id="test-result" class="dim" role="status"></span></div>
+    <p class="warn">Your keys are stored <strong>unencrypted</strong> in this browser profile. Anyone with access to this profile on this computer can read them. They are never synced to your Google account.</p>
+    <button id="btn-clear" class="danger">Delete all API keys</button>
+  </div>
+</div>
+
 <div class="card"><h2>Privacy</h2>
-  <p class="warn">API keys are stored <strong>unencrypted</strong> in this browser profile. Anyone with access to this profile on this computer can read them. They are never synced to your Google account. Audio is sent to the speech provider you chose, and text and screen pictures to your LLM.</p>
-  <button id="btn-clear" class="danger">Delete all API keys</button>
+  <p class="dim">Chat text you send, live audio, excerpts and screen pictures go to the Chippi service, which passes them to its AI and speech providers to answer. They are not stored on the server. Transcripts, sessions and documents stay on this device. With your own keys they go to the providers you chose instead.</p>
 </div>
 <div class="savebar"><span id="dirty" class="dim grow" role="status"></span><button id="btn-save" class="primary">Save</button></div>
 </div><script type="module" src="options.js"></script></body></html>

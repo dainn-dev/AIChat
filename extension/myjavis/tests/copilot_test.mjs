@@ -126,9 +126,9 @@ test('summary: splits long transcripts, merges parts, needs content and an LLM',
     const labels = { tab: 'A', mic: 'B' };
     const segs = ['one', ' ', 'two', 'three'].map((original) => ({ source: 'tab', original }));
     assert.deepEqual(splitDialogue(segs, labels, 13), ['A: one\nA: two', 'A: three']);
-    const s = mergeSettings({ llm_url: 'https://h/v1', llm_model: 'm' });
+    const s = { ...mergeSettings({ llm_url: 'https://h/v1', llm_model: 'm' }), mode: 'own' };
     await assert.rejects(summarize([], labels, s), /Nothing/);
-    await assert.rejects(summarize(segs, labels, mergeSettings()), /LLM/);
+    await assert.rejects(summarize(segs, labels, { ...mergeSettings(), mode: 'own' }), /LLM/);
     const prompts = [];
     const real = globalThis.fetch;
     globalThis.fetch = async (_u, { body }) => {

@@ -1,5 +1,6 @@
 import { $, el, callSw } from '../lib/dom.js';
 import { setIcon } from '../lib/icons.js';
+import { runtimeSettings } from '../lib/backend.js';
 import { loadSettings, saveSettings } from '../lib/settings.js';
 import * as db from '../lib/db.js';
 import { presetFor, PLAIN_LABELS } from '../copilot/presets.js';
@@ -311,7 +312,7 @@ $('btn-summary').addEventListener('click', async () => {
         const source = live?.state.startedAt === id
             ? { copilot: live.state.copilot, segments: live.segments } : await db.get('sessions', id);
         const labels = presetFor(source?.copilot)?.labels || PLAIN_LABELS;
-        const text = await summarize(source?.segments || [], labels, await loadSettings());
+        const text = await summarize(source?.segments || [], labels, await runtimeSettings(loadSettings));
         // The running session saves it; a finished one is updated directly.
         if (!(await callSw('summary', { id, text }))) {
             const saved = await db.get('sessions', id);

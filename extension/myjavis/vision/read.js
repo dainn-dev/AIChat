@@ -1,5 +1,6 @@
 import { complete } from '../llm/client.js';
 import { isSilent, SILENCE_TOKEN } from '../copilot/silence.js';
+import { api, languages } from '../lib/backend.js';
 
 export function visionPrompt(language) {
     return 'This is a frame from a shared screen, video or web page. Read the slide, diagram, chart, code or document in it.\n'
@@ -15,6 +16,10 @@ export function visionPrompt(language) {
 
 /** @returns {Promise<string>} description, or '' when there is nothing to read */
 export async function readScreen(imageUrl, settings, signal) {
+    if (settings.mode !== 'own') {
+        const res = await api('/v1/live/vision', { image: imageUrl, language: languages(settings).reading }, { signal });
+        return res.text.trim();
+    }
     if (!settings.llm_url || !(settings.vision_model || settings.llm_model)) {
         throw new Error('Configure the LLM in Settings first.');
     }

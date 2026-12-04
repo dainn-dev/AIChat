@@ -5,6 +5,10 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthSession } from './entities/auth-session.entity';
 import { User } from './entities/user.entity';
+import { AuthToken } from './entities/auth-token.entity';
+import { AccountService } from './account.service';
+import { GoogleIdTokenVerifier } from './google-id-token.verifier';
+import { MailModule } from '../mail/mail.module';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { MeController } from './me.controller';
 import { UsageModule } from '../usage/usage.module';
@@ -23,7 +27,8 @@ import { ConversationErasureModule } from '../conversations/conversation-erasure
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, AuthSession]),
+    TypeOrmModule.forFeature([User, AuthSession, AuthToken]),
+    MailModule,
     // Secrets/TTLs are passed per-call from AuthConfig, so no static
     // registration options are needed here. Registered `global` so `JwtService`
     // is resolvable wherever `JwtAuthGuard` is instantiated — Nest builds the
@@ -37,7 +42,7 @@ import { ConversationErasureModule } from '../conversations/conversation-erasure
     ConversationErasureModule,
   ],
   controllers: [AuthController, MeController],
-  providers: [AuthService, JwtAuthGuard],
+  providers: [AuthService, AccountService, GoogleIdTokenVerifier, JwtAuthGuard],
   exports: [AuthService, JwtAuthGuard],
 })
 export class AuthModule {}

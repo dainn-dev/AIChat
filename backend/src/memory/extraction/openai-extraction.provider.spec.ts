@@ -7,6 +7,8 @@ describe('OpenAiMemoryExtractionProvider (security M3)', () => {
     apiKey: 'test-key',
     requestTimeoutMs: 1000,
     maxRepairRetries: 0,
+    tierModels: {},
+    prices: {},
   });
 
   const respond = (facts: unknown[]) =>

@@ -6,6 +6,7 @@ import request from 'supertest';
 import configuration, { AuthConfig } from '../src/config/configuration';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { AuthService } from '../src/auth/auth.service';
+import { AccountService } from '../src/auth/account.service';
 import { MeController } from '../src/auth/me.controller';
 import { ConversationsController } from '../src/conversations/conversations.controller';
 import { ConversationsService } from '../src/conversations/conversations.service';
@@ -45,6 +46,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
       providers: [
         { provide: KeyboardService, useValue: keyboard },
         { provide: AuthService, useValue: auth },
+        { provide: AccountService, useValue: {} },
         { provide: ConversationsService, useValue: conversations },
       ],
     }).compile();
