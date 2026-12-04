@@ -142,6 +142,74 @@ async function micReady() {
     return false;
 }
 
+// The same page runs in the side panel or, popped out, in its own window
+// that can be moved to another screen.
+const DETACHED = new URLSearchParams(location.search).has('window');
+const PANEL_URL = chrome.runtime.getURL('sidepanel/panel.html');
+const BOUNDS_KEY = 'panel_window';
+
+/** The tab ▶ starts on: the active tab of the browser window in use. */
+async function targetTab() {
+    if (!DETACHED) return (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+    const [tab] = win ? await chrome.tabs.query({ active: true, windowId: win.id }) : [];
+    if (!tab) throw new Error('Open the tab to translate in a browser window first.');
+    return tab;
+}
+
+async function popOut() {
+    const [open] = await chrome.runtime.getContexts({ contextTypes: ['TAB'] })
+        .then((all) => all.filter((c) => c.documentUrl?.startsWith(`${PANEL_URL}?window`)));
+    if (open) {
+        await chrome.windows.update(open.windowId, { focused: true });
+    } else {
+        const { [BOUNDS_KEY]: b } = await chrome.storage.local.get(BOUNDS_KEY);
+        await chrome.windows.create({
+            url: `${PANEL_URL}?window`, type: 'popup', focused: true,
+            ...(b ? { left: b.left, top: b.top, width: b.width, height: b.height } : { width: 420, height: 720 }),
+        });
+    }
+    window.close(); // closes the side panel
+}
+
+// Known before the click: sidePanel.open must run right inside the user gesture.
+let browserWindowId = null;
+const trackWindow = (id) => chrome.windows.get(id).then((w) => {
+    if (w.type === 'normal') browserWindowId = w.id;
+}, () => {});
+if (DETACHED) {
+    chrome.windows.getLastFocused({ windowTypes: ['normal'] }).then((w) => { browserWindowId = w.id; }, () => {});
+    chrome.windows.onFocusChanged.addListener((id) => { if (id !== chrome.windows.WINDOW_ID_NONE) trackWindow(id); });
+}
+
+async function dock() {
+    if (browserWindowId == null || !chrome.sidePanel?.open) throw new Error('Open a browser window first.');
+    await chrome.sidePanel.open({ windowId: browserWindowId });
+    window.close();
+}
+
+if (DETACHED) {
+    document.documentElement.classList.add('detached');
+    const hint = $('transcript').querySelector('p.dim');
+    if (hint) hint.textContent = 'Switch to the tab to translate in your browser window, choose the audio and copilot, then press ▶ here.';
+    // Remember where the window was, e.g. on the second screen.
+    const saveBounds = () => chrome.storage.local.set({ [BOUNDS_KEY]: {
+        left: window.screenX, top: window.screenY, width: window.outerWidth, height: window.outerHeight,
+    } });
+    let boundsTimer;
+    const scheduleSave = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(saveBounds, 400); };
+    window.addEventListener('resize', scheduleSave);
+    // There is no move event: poll the position while the window is open.
+    let last = `${window.screenX},${window.screenY}`;
+    setInterval(() => {
+        const now = `${window.screenX},${window.screenY}`;
+        if (now !== last) { last = now; scheduleSave(); }
+    }, 1000);
+    window.addEventListener('pagehide', saveBounds);
+}
+setIcon($('btn-popout'), DETACHED ? 'dock' : 'popout', DETACHED ? 'Back to the side panel' : 'Pop out into a window');
+$('btn-popout').addEventListener('click', () => (DETACHED ? dock() : popOut()).catch((e) => showError(e.message)));
+
 $('btn-toggle').addEventListener('click', async () => {
     showError('');
     busy = true;
@@ -150,7 +218,7 @@ $('btn-toggle').addEventListener('click', async () => {
         if (state.running) {
             await callSw('stop');
         } else {
-            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            const tab = await targetTab();
             const { audio_source } = await loadSettings();
             if (audio_source !== 'tab' && !(await micReady())) return;
             reset();

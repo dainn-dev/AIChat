@@ -5,12 +5,13 @@ import { LANGS, TONES, type ContentRequest, type DraftAction, type Lang, type To
 import { conversationFor } from '../core/conversation';
 import { replaceText } from '../core/inserter';
 import { readText } from '../core/text';
-import { askAi, AskError, getSettings, messageOf, setDraftLang } from './client';
+import { askAi, AskError, getSettings, messageOf, setAutoTranslate, setDraftLang } from './client';
 import { Consent } from './Consent';
 import {
   CloseIcon, CopyIcon, ExpandIcon, InsertIcon, PenIcon, ReplyIcon, ShrinkIcon, SparkIcon,
   SpellIcon, ToneIcon, TranslateIcon, WandIcon,
 } from './icons';
+import { dragProps, type DragHandlers } from './drag';
 import { onUserClick } from './mount';
 
 type Icon = FunctionComponent<{ size?: number }>;
@@ -43,11 +44,15 @@ interface Target { composer: HTMLElement; draft: string; chat: string }
 
 const DRAFT_POLL_MS = 400;
 
-export function SuggestButton({ adapter, composer }: { adapter: SiteAdapter; composer: HTMLElement }) {
+export function SuggestButton({ adapter, composer, drag }: {
+  adapter: SiteAdapter; composer: HTMLElement; drag: DragHandlers;
+}) {
+  const dragging = useRef(dragProps(drag)).current;
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('reply');
   const [tone, setTone] = useState<Tone>('Friendly');
   const [lang, setLang] = useState<Lang>('en');
+  const [auto, setAuto] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [texts, setTexts] = useState<string[]>([]);
@@ -60,7 +65,10 @@ export function SuggestButton({ adapter, composer }: { adapter: SiteAdapter; com
 
   useEffect(() => {
     if (!open) return;
-    getSettings().then((s) => setLang(s.draftLang), () => undefined);
+    getSettings().then((s) => {
+      setLang(s.draftLang);
+      setAuto(s.autoTranslate);
+    }, () => undefined);
     const timer = setInterval(() => setDraft(readText(composer)), DRAFT_POLL_MS);
     return () => clearInterval(timer);
   }, [open, composer]);
@@ -135,6 +143,19 @@ export function SuggestButton({ adapter, composer }: { adapter: SiteAdapter; com
     if (!current) reply();
   }
 
+  async function toggleAuto(on: boolean) {
+    reset();
+    try {
+      await setAutoTranslate(on);
+      setAuto(on);
+      if (on) setNote(`Auto-translate is on: pause typing and your text becomes ${LANGS[lang]}.`);
+    } catch (err) {
+      if (err instanceof AskError && err.code === 'CONSENT_REQUIRED') {
+        setRetry(() => () => void toggleAuto(on));
+      } else setError(messageOf(err));
+    }
+  }
+
   function pickLang(next: Lang) {
     setLang(next);
     reset();
@@ -192,9 +213,31 @@ export function SuggestButton({ adapter, composer }: { adapter: SiteAdapter; com
                   <SparkIcon />
                 </IconButton>
               </div>
+            ) : tab === 'translate' ? (
+              <>
+                <div class="bar">
+                  <select aria-label="Translate into" title="Translate into" value={lang} onChange={(e) => pickLang(e.currentTarget.value as Lang)}>
+                    {Object.entries(LANGS).map(([code, name]) => <option value={code}>{name}</option>)}
+                  </select>
+                  <IconButton class="primary" label={draft ? `Translate into ${LANGS[lang]}` : 'Type something in the input first'} disabled={busy || !draft} onClick={onUserClick(() => onDraft('translate'))}>
+                    <TranslateIcon />
+                  </IconButton>
+                </div>
+                <label class="switch" title="Translate the input automatically when you pause typing">
+                  <input
+                    type="checkbox" role="switch" checked={auto}
+                    onChange={(e) => {
+                      const on = e.currentTarget.checked;
+                      e.currentTarget.checked = auto; // until saved
+                      if (e.isTrusted) void toggleAuto(on);
+                    }}
+                  />
+                  <span>Auto-translate as I type</span>
+                </label>
+              </>
             ) : !draft ? (
               <p class="muted">Type something in the input first.</p>
-            ) : tab === 'rewrite' ? (
+            ) : (
               <>
                 <div class="bar">
                   {REWRITES.map(([action, name, Icon]) => (
@@ -208,15 +251,6 @@ export function SuggestButton({ adapter, composer }: { adapter: SiteAdapter; com
                   </IconButton>
                 </div>
               </>
-            ) : (
-              <div class="bar">
-                <select aria-label="Translate into" title="Translate into" value={lang} onChange={(e) => pickLang(e.currentTarget.value as Lang)}>
-                  {Object.entries(LANGS).map(([code, name]) => <option value={code}>{name}</option>)}
-                </select>
-                <IconButton class="primary" label={`Translate into ${LANGS[lang]}`} disabled={busy} onClick={onUserClick(() => onDraft('translate'))}>
-                  <TranslateIcon />
-                </IconButton>
-              </div>
             )}
             {busy && (
               <div role="status" aria-label="Working">
@@ -238,7 +272,9 @@ export function SuggestButton({ adapter, composer }: { adapter: SiteAdapter; com
           </div>
         </div>
       )}
-      <button class="round" title="Chippi: suggest, rewrite, translate" aria-label="Chippi: suggest, rewrite, translate" aria-expanded={open} onClick={onUserClick(toggle)}>
+      <button {...dragging.props} class="round" title="Chippi: suggest, rewrite, translate (drag to move)" aria-label="Chippi: suggest, rewrite, translate" aria-expanded={open} onClick={onUserClick(() => {
+        if (!dragging.endedDrag()) toggle();
+      })}>
         <SparkIcon />
       </button>
     </div>

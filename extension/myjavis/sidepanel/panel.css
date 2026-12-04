@@ -28,4 +28,4 @@ header .top select { width: auto; flex: 0 1 auto; min-width: 0; height: 32px; pa
 @keyframes blink { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
 header .top #audio_source { flex-shrink: 0; }
-header .top #btn-sessions { margin-left: auto; }
+header .top #btn-popout { margin-left: auto; }

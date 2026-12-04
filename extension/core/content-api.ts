@@ -23,7 +23,9 @@ export interface Settings {
   targetLang: Lang;
   /** Drafts you write are translated into this. */
   draftLang: Lang;
-  /** The user agreed that text is sent to their LLM when they click. */
+  /** Translate the chat input into `draftLang` once you stop typing. */
+  autoTranslate: boolean;
+  /** The user agreed that text is sent to their LLM (on click, or as auto-translate). */
   consent: boolean;
 }
 
@@ -32,6 +34,7 @@ export type ContentRequest =
   | { type: 'settings.get' }
   | { type: 'consent.accept' }
   | { type: 'settings.setDraftLang'; lang: Lang }
+  | { type: 'settings.setAutoTranslate'; on: boolean }
   | { type: 'ai.translate'; text: string; lang: Lang }
   | { type: 'ai.reply'; conversation: ChatMessage[]; tone: Tone }
   | { type: 'ai.tone'; text: string; tone: Tone }
@@ -82,6 +85,12 @@ export async function handleContentRequest(
   if (request.type === 'settings.setDraftLang') {
     if (!isLang(request.lang)) throw new AppError('BAD_REQUEST', 'Unknown language.');
     return settings.update({ draftLang: request.lang });
+  }
+  if (request.type === 'settings.setAutoTranslate') {
+    if (typeof request.on !== 'boolean') throw new AppError('BAD_REQUEST', 'Bad value.');
+    // Turning it on sends typed text later, without a click: needs consent.
+    if (request.on && !(await settings.get()).consent) throw new AppError('CONSENT_REQUIRED', 'Consent required.');
+    return settings.update({ autoTranslate: request.on });
   }
   if (!(await settings.get()).consent) {
     throw new AppError('CONSENT_REQUIRED', 'Consent required.');

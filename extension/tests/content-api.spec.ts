@@ -4,7 +4,7 @@ import { handleContentRequest, isChatSender, type Settings } from '../core/conte
 const setup = (consent = true, reply = 'xin chào') => {
   const complete = vi.fn(async (_prompt: string, _maxTokens: number) => reply);
   const settings = {
-    get: async (): Promise<Settings> => ({ targetLang: 'vi', draftLang: 'en', consent }),
+    get: async (): Promise<Settings> => ({ targetLang: 'vi', draftLang: 'en', autoTranslate: false, consent }),
     update: vi.fn(async () => undefined),
   };
   return { complete, settings };
@@ -80,4 +80,22 @@ it.each([
   ['https://chat.google.com.evil.test/', false],
 ])('isChatSender(%s) = %s', (url, expected) => {
   expect(isChatSender({ id: 'ext', url, tab: {} }, 'ext')).toBe(expected);
+});
+
+it('auto-translate needs consent to turn on, not to turn off', async () => {
+  const store = (consent: boolean) => {
+    const s = { targetLang: 'vi', draftLang: 'en', autoTranslate: true, consent } as Settings;
+    return { get: async () => s, update: vi.fn(async () => undefined) };
+  };
+  const complete = vi.fn();
+  const no = store(false);
+  await expect(handleContentRequest(complete, no, { type: 'settings.setAutoTranslate', on: true }))
+    .rejects.toMatchObject({ code: 'CONSENT_REQUIRED' });
+  await handleContentRequest(complete, no, { type: 'settings.setAutoTranslate', on: false });
+  expect(no.update).toHaveBeenCalledWith({ autoTranslate: false });
+  const yes = store(true);
+  await handleContentRequest(complete, yes, { type: 'settings.setAutoTranslate', on: true });
+  expect(yes.update).toHaveBeenCalledWith({ autoTranslate: true });
+  await expect(handleContentRequest(complete, yes, { type: 'settings.setAutoTranslate', on: 'yes' as never }))
+    .rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });

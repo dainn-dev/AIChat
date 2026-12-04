@@ -14,16 +14,25 @@ async function ask<T>(request: PopupRequest): Promise<T> {
 function App() {
   const [status, setStatus] = useState<LlmStatus | null>(null);
   const [lang, setLang] = useState<Lang | null>(null);
+  const [inputLang, setInputLang] = useState<Lang | 'off' | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     ask<LlmStatus>({ type: 'llm.status' }).then(setStatus, () => setError('Could not read the settings.'));
-    ask<Settings>({ type: 'settings.get' }).then((s) => setLang(s.targetLang), () => undefined);
+    ask<Settings>({ type: 'settings.get' }).then((s) => {
+      setLang(s.targetLang);
+      setInputLang(s.autoTranslate ? s.draftLang : 'off');
+    }, () => undefined);
   }, []);
 
   const change = (next: Lang) =>
     ask<void>({ type: 'settings.setLang', lang: next }).then(
       () => setLang(next),
+      () => setError('Could not save the language.'),
+    );
+  const changeInput = (next: Lang | 'off') =>
+    ask<void>({ type: 'settings.setInputLang', lang: next }).then(
+      () => setInputLang(next),
       () => setError('Could not save the language.'),
     );
   const openSettings = () => void browser.runtime.openOptionsPage().then(() => window.close());
@@ -50,6 +59,18 @@ function App() {
             {Object.entries(LANGS).map(([code, name]) => <option value={code}>{name}</option>)}
           </select>
         </label>
+      )}
+      {inputLang && (
+        <label>
+          Translate input into
+          <select value={inputLang} onChange={(e) => void changeInput(e.currentTarget.value as Lang | 'off')}>
+            <option value="off">Off</option>
+            {Object.entries(LANGS).map(([code, name]) => <option value={code}>{name}</option>)}
+          </select>
+        </label>
+      )}
+      {inputLang && inputLang !== 'off' && (
+        <p class="hint">When you stop typing in a chat, your text is sent to your LLM and replaced by its translation.</p>
       )}
       {error && <p class="error" role="alert">{error}</p>}
     </main>

@@ -99,8 +99,11 @@ export async function complete(s, prompt, { maxTokens = 400, temperature = 0.5, 
         content = fromSse(text);
     } else {
         let root;
-        try { root = JSON.parse(text); } catch { throw new Error(`LLM reply is not JSON: ${text.slice(0, 200)}`); }
-        content = root.choices?.[0]?.message?.content;
+        try { root = JSON.parse(text); } catch { root = null; }
+        if (root) content = root.choices?.[0]?.message?.content;
+        // An SSE body with an unexpected prefix (BOM, `id:` line, …).
+        else if (/^data:/m.test(text)) content = fromSse(text);
+        else throw new Error(`LLM reply is not JSON: ${text.slice(0, 200)}`);
     }
     if (!content) throw new Error('LLM returned an empty reply (max_tokens may be too small for this model).');
     return content;

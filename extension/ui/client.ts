@@ -38,6 +38,8 @@ export const getSettings = () => send<Settings>({ type: 'settings.get' });
 export const acceptConsent = () => send<void>({ type: 'consent.accept' });
 export const setDraftLang = (lang: Lang) =>
   send<void>({ type: 'settings.setDraftLang', lang });
+export const setAutoTranslate = (on: boolean) =>
+  send<void>({ type: 'settings.setAutoTranslate', on });
 export const askAi = (request: ContentRequest) => send<AiResult>(request);
 
 /** In memory only. Holds promises, so double clicks share one paid call. */

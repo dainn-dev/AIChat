@@ -100,3 +100,12 @@ test('translation prompt and cleanup', () => {
     assert.match(p, /x = y/);
     assert.equal(cleanTranslation(' "a" '), 'a');
 });
+
+test('complete: SSE body after a BOM or id line', async () => {
+    const { complete } = await import('../llm/client.js');
+    const chunk = (d) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: d }] })}\n\n`;
+    for (const prefix of ['﻿', 'id: 1\n', '\n']) {
+        globalThis.fetch = async () => new Response(prefix + chunk({ role: 'assistant' }) + chunk({ content: 'Hi' }));
+        assert.equal(await complete({ llm_url: 'http://x', llm_model: 'm' }, 'p'), 'Hi');
+    }
+});

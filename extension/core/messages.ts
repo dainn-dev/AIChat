@@ -11,7 +11,8 @@ export interface LlmStatus {
 export type PopupRequest =
   | { type: 'llm.status' }
   | { type: 'settings.get' }
-  | { type: 'settings.setLang'; lang: Lang };
+  | { type: 'settings.setLang'; lang: Lang }
+  | { type: 'settings.setInputLang'; lang: Lang | 'off' };
 
 export type Reply<T> =
   | { ok: true; data: T }
@@ -30,6 +31,11 @@ export function dispatchPopup(
     case 'settings.setLang':
       if (!isLang(request.lang)) break;
       return settings.update({ targetLang: request.lang });
+    case 'settings.setInputLang':
+      if (request.lang === 'off') return settings.update({ autoTranslate: false });
+      if (!isLang(request.lang)) break;
+      // Picking a language here is the consent: the popup says what is sent.
+      return settings.update({ draftLang: request.lang, autoTranslate: true, consent: true });
   }
   return Promise.reject(new AppError('BAD_REQUEST', 'Unknown request.'));
 }

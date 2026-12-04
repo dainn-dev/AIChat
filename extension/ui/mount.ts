@@ -39,6 +39,33 @@ button:focus-visible { outline: 2px solid #4a7dff; }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 .muted { opacity: .7; font-size: 10.5px; }
 p { margin: 0; }
+.switch { display: flex; align-items: center; gap: 8px; margin-top: 8px; cursor: pointer; user-select: none; }
+.switch input { appearance: none; position: relative; flex: none; width: 30px; height: 17px; margin: 0; border-radius: 999px; background: #8886; cursor: pointer; transition: background 0.15s; }
+.switch input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::after { transform: translateX(13px); }
+.switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.round { cursor: grab; touch-action: none; }
+.round:active { cursor: grabbing; }
+:host([data-side=left]) .panel { right: auto; left: 0; }
+:host([data-below]) .panel { bottom: auto; top: 40px; }
+.voice { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.voice-toggle { padding: 9px; }
+.voice-toggle.on { background: #d93025; animation: chippi-pulse 1.1s ease-in-out infinite alternate; }
+.voice-card { margin: 0; max-width: 260px; padding: 8px 10px; border-radius: 10px; font-size: 12px; background: light-dark(#fff, #2b2c30); color: light-dark(#1f1f1f, #e8e8e8); box-shadow: 0 2px 10px #0005; }
+.voice-card p { margin: 0 0 6px; }
+.voice-card.error { color: light-dark(#b3261e, #ff8a80); }
+.voice-test { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .voice-toggle.on { animation: none; } }
+.chip { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px; max-width: 360px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; background: light-dark(#eef2fd, #26304a); color: light-dark(#2451c7, #9db8ff); box-shadow: 0 1px 3px #0003; }
+.chip span { overflow: hidden; text-overflow: ellipsis; }
+.chip.busy svg { animation: chippi-pulse 0.8s ease-in-out infinite alternate; }
+.chip.done { background: light-dark(#e6f4ea, #1e3a29); color: light-dark(#137333, #81c995); }
+.chip.error { white-space: normal; border-radius: 8px; background: light-dark(#fce8e6, #4a2424); color: light-dark(#b3261e, #ff8a80); }
+.timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: currentColor; transform-origin: left; animation: chippi-fill linear forwards; }
+@keyframes chippi-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes chippi-pulse { to { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .chip.busy svg, .timer { animation: none; } }
 `;
 let sheet: CSSStyleSheet | undefined;
 

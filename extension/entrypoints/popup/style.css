@@ -77,3 +77,11 @@ select {
 .logo {
   border-radius: 6px;
 }
+label + label {
+  margin-top: 8px;
+}
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  opacity: 0.75;
+}

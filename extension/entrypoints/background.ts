@@ -22,7 +22,7 @@ import {
 
 // Not `settings`: MyJavis (myjavis/lib/settings.js) owns that key.
 const SETTINGS_KEY = 'aichat_settings';
-const DEFAULTS: Settings = { targetLang: 'vi', draftLang: 'en', consent: false };
+const DEFAULTS: Settings = { targetLang: 'vi', draftLang: 'en', autoTranslate: false, consent: false };
 
 export default defineBackground(() => {
   // Content scripts run inside chat pages; keep the LLM key out of their reach.

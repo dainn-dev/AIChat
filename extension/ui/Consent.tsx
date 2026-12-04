@@ -7,8 +7,8 @@ export function Consent({ onAccept, onError }: { onAccept: () => void; onError: 
       <p>
         When you click translate or suggest, the related text (the message, your
         draft, or up to the 20 latest messages) is sent to the LLM configured in
-        Settings. Nothing is sent before you click, and nothing is ever sent to
-        the chat for you.
+        Settings. Nothing is sent before you click (or, with auto-translate on,
+        before you stop typing), and nothing is ever sent to the chat for you.
       </p>
       <button class="accept" onClick={onUserClick(() => void acceptConsent().then(onAccept, onError))}>
         I agree
