@@ -12,10 +12,6 @@ async function ask<T>(request: PopupRequest): Promise<T> {
   return reply.data;
 }
 
-const PLAN_NAMES = { free: 'Free', plus: 'Plus', pro: 'Pro', max: 'Max' } as const;
-/** Plans with auto-translate (backend src/common/plans.ts). */
-const AUTO_TRANSLATE = new Set(['plus', 'pro', 'max']);
-
 const openTab = (url: string) => void browser.tabs.create({ url }).then(() => window.close());
 
 function App() {
@@ -48,8 +44,6 @@ function App() {
   const signIn = () => void ask<void>({ type: 'account.signIn' }).then(() => window.close(), () => setError('Could not open the sign-in page.'));
   const signOut = () => void ask<void>({ type: 'account.signOut' }).then(loadAccount, () => setError('Could not sign out.'));
 
-  const autoLocked = account !== null && !account.ownKeys && !AUTO_TRANSLATE.has(account.tier ?? '');
-
   return (
     <main>
       <header>
@@ -61,7 +55,7 @@ function App() {
         </button>
       </header>
 
-      {account && !account.signedIn && !account.ownKeys && (
+      {account && !account.signedIn && (
         <section class="account">
           <p>Sign in to translate chats, suggest replies and run live subtitles.</p>
           <button class="primary" onClick={signIn}>Sign in</button>
@@ -71,17 +65,10 @@ function App() {
         <section class="account">
           <div class="who">
             <span class="email" title={account.email ?? ''}>{account.email}</span>
-            <span class="plan">{PLAN_NAMES[account.tier ?? 'free']}</span>
+            {account.wallet ? <span class="plan">{account.wallet.balance_vnd.toLocaleString('vi-VN')}₫</span> : null}
           </div>
-          {account.ownKeys ? (
-            <p class="hint">Using your own API keys.</p>
-          ) : account.usage ? (
-            <Usage used={account.usage.used} limit={account.usage.limit} />
-          ) : null}
           <div class="links">
-            <button class="link" onClick={() => openTab(BILLING_URL)}>
-              {account.tier === 'free' ? 'Upgrade' : 'Plan & billing'}
-            </button>
+            <button class="link" onClick={() => openTab(BILLING_URL)}>Wallet</button>
             <button class="link" onClick={signOut}>Sign out</button>
           </div>
         </section>
@@ -100,7 +87,6 @@ function App() {
           Translate input into
           <select
             value={inputLang}
-            disabled={autoLocked && inputLang === 'off'}
             onChange={(e) => void changeInput(e.currentTarget.value as Lang | 'off')}
           >
             <option value="off">Off</option>
@@ -108,26 +94,11 @@ function App() {
           </select>
         </label>
       )}
-      {autoLocked && account?.signedIn ? (
-        <p class="hint">
-          Auto-translate as you type comes with Plus.{' '}
-          <button class="link" onClick={() => openTab(BILLING_URL)}>Upgrade</button>
-        </p>
-      ) : inputLang && inputLang !== 'off' ? (
+      {inputLang && inputLang !== 'off' ? (
         <p class="hint">When you stop typing in a chat, your text is sent for translation and replaced by the result.</p>
       ) : null}
       {error && <p class="error" role="alert">{error}</p>}
     </main>
-  );
-}
-
-function Usage({ used, limit }: { used: number; limit: number | null }) {
-  if (limit === null) return <p class="hint">Unlimited assists (fair use).</p>;
-  return (
-    <div class="usage">
-      <progress max={limit} value={Math.min(used, limit)} />
-      <span class="hint">{used} / {limit} assists today</span>
-    </div>
   );
 }
 

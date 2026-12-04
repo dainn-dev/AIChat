@@ -18,11 +18,12 @@ export default function PrivacyPage() {
 
       <h2>Data we collect</h2>
       <ul>
-        <li><strong>Account data:</strong> email address, display name, password hash, email-verification state, linked Google account identifier, plan and account settings.</li>
+        <li><strong>Account data:</strong> email address, display name, password hash, email-verification state, linked Google account identifier, wallet balance and account settings.</li>
         <li><strong>Session data:</strong> hashed refresh tokens, device/client label, creation and expiry times. The portal keeps session tokens in secure HTTP-only cookies.</li>
         <li><strong>Content you choose to store:</strong> main-app conversations, screenshots or shared conversations and their extracted messages, plus memories you create or approve.</li>
         <li><strong>Optional keyboard memory:</strong> keyboard conversations and contact labels only when you turn on &ldquo;Remember my keyboard conversations&rdquo;. This option is off by default.</li>
-        <li><strong>Usage and payment data:</strong> feature counters, AI cost totals, plan term, PayOS order code, amount, status, date and bank transaction reference. We do not receive your bank credentials.</li>
+        <li><strong>Usage and payment data:</strong> feature counters, internal AI cost totals, wallet charges and refunds, PayOS top-up order code, amount, status, date and bank transaction reference. We do not receive your bank credentials.</li>
+        <li><strong>AI content reports:</strong> if you report an AI response, we store the reported output, feature surface, action and reason so an authorized operator can review it. Report content is not sent to product analytics.</li>
         <li><strong>Technical data:</strong> request type, timestamps, latency, errors and security events. Short-lived abuse counters store keyed hashes of subjects such as an IP address or email—not the raw value.</li>
       </ul>
 
@@ -42,7 +43,7 @@ export default function PrivacyPage() {
       <ul>
         <li>provide, personalize and secure the features you request;</li>
         <li>authenticate sessions, recover accounts and send service emails;</li>
-        <li>apply plan limits, fulfill payments and maintain accounting records;</li>
+        <li>deduct and refund wallet charges, fulfill top-ups and maintain accounting records;</li>
         <li>diagnose failures, prevent abuse and protect users and the service; and</li>
         <li>comply with law and enforce our Terms.</li>
       </ul>
@@ -79,7 +80,9 @@ export default function PrivacyPage() {
         <li>Expired sessions and one-time authentication tokens are kept only as long as needed for authentication and security.</li>
         <li>Rate-limit counters expire automatically; stale keyed hashes are removed after their short security window.</li>
         <li>Usage and diagnostic records are retained only as long as needed to operate, secure and understand the service.</li>
-        <li>Payment records are retained for the period required by Vietnamese accounting and tax law. If you delete your account, they are kept without a link to your user account.</li>
+        <li>AI content reports remain available to authorized reviewers until reviewed or until you delete your account.</li>
+        <li>Wallet balance and wallet activity remain while your account exists. Account deletion removes them from the live service; minimal top-up payment records may be retained without a link to the deleted account where accounting law requires it.</li>
+        <li>Payment records are retained for the period required by Vietnamese accounting and tax law. If you delete your account, retained orders are kept without a link to your user account.</li>
       </ul>
       <p>
         Account deletion is immediate for the live service and permanent. Residual encrypted backups, if any, are

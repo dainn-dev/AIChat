@@ -2,11 +2,8 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { METRIC_PERIOD, UsageMetric } from '../usage.constants';
 
 /**
- * Thrown when a finite quota (e.g. Free = 20 replies/day) is reached.
- *
- * Mapped to HTTP 429 with a stable `QUOTA_EXCEEDED` code. The response object
- * carries `code`/`details`, which `AllExceptionsFilter` surfaces in the common
- * error envelope so clients can render which metric was exhausted.
+ * Legacy pre-wallet quota error, retained only for old tests/compatibility.
+ * Current metered actions use `INSUFFICIENT_BALANCE` (HTTP 402) instead.
  */
 export class QuotaExceededException extends HttpException {
   constructor(metric: UsageMetric, limit: number) {

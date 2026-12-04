@@ -20,6 +20,7 @@ import { ShareModule } from './share/share.module';
 import { MemoriesModule } from './memories/memories.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
+import { AiReportsModule } from './ai/reports/ai-reports.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { RateLimitModule } from './rate-limit/rate-limit.module';
     HealthModule,
     UsageModule,
     AiModule,
+    AiReportsModule,
     AuthModule,
     MemoryModule.register(),
     MemoriesModule,

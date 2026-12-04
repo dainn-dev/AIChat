@@ -103,6 +103,25 @@ class EnvironmentVariables {
   @Max(15)
   @IsOptional()
   BCRYPT_ROUNDS?: number;
+
+  // ── Wallet billing ───────────────────────────────────────────────────
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  WALLET_MIN_TOPUP_VND?: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  WALLET_MAX_TOPUP_VND?: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  WALLET_TOPUP_STEP_VND?: number;
 }
 
 export function validateEnv(config: Record<string, unknown>) {
@@ -115,6 +134,38 @@ export function validateEnv(config: Record<string, unknown>) {
   const messages = errors.map(
     (e) => `${e.property}: ${Object.values(e.constraints ?? {}).join(', ')}`,
   );
+
+  const minTopup = Number(config.WALLET_MIN_TOPUP_VND ?? 10_000);
+  const maxTopup = Number(config.WALLET_MAX_TOPUP_VND ?? 10_000_000);
+  const topupStep = Number(config.WALLET_TOPUP_STEP_VND ?? 1_000);
+  if (
+    Number.isFinite(minTopup) &&
+    Number.isFinite(maxTopup) &&
+    maxTopup < minTopup
+  ) {
+    messages.push(
+      'WALLET_MAX_TOPUP_VND: must be greater than or equal to WALLET_MIN_TOPUP_VND',
+    );
+  }
+  if (
+    Number.isFinite(minTopup) &&
+    Number.isFinite(topupStep) &&
+    minTopup % topupStep !== 0
+  ) {
+    messages.push(
+      'WALLET_MIN_TOPUP_VND: must be an exact multiple of WALLET_TOPUP_STEP_VND',
+    );
+  }
+
+  if (
+    Number.isFinite(maxTopup) &&
+    Number.isFinite(topupStep) &&
+    maxTopup % topupStep !== 0
+  ) {
+    messages.push(
+      'WALLET_MAX_TOPUP_VND: must be an exact multiple of WALLET_TOPUP_STEP_VND',
+    );
+  }
 
   // Production must never silently inherit local-development security values.
   if (validated.NODE_ENV === NodeEnv.Production) {

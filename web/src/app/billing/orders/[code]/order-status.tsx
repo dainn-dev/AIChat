@@ -1,21 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { getOrder, syncSession } from "@/app/actions/billing";
+import { useEffect, useState } from "react";
+import { getOrder } from "@/app/actions/billing";
 import type { Order } from "@/lib/api";
-import { formatDate, formatVnd, PERIOD_NAMES, TIER_NAMES } from "@/lib/plans";
+import { formatVnd } from "@/lib/plans";
 
 const POLL_MS = 3000;
-/** Bank confirmations usually take seconds; stop asking after this. */
 const POLL_FOR_MS = 90_000;
 
 export function OrderStatus({ initial }: { initial: Order }) {
   const [order, setOrder] = useState(initial);
   const [gaveUp, setGaveUp] = useState(false);
-  const synced = useRef(false);
-  const router = useRouter();
 
   useEffect(() => {
     if (order.status !== "pending") return;
@@ -35,15 +31,6 @@ export function OrderStatus({ initial }: { initial: Order }) {
     return () => clearInterval(timer);
   }, [order.status, order.order_code]);
 
-  useEffect(() => {
-    if (order.status !== "paid" || synced.current) return;
-    synced.current = true;
-    // New tokens carry the new plan; refresh the header and pages.
-    void syncSession().then(() => router.refresh());
-  }, [order.status, router]);
-
-  const plan = `${TIER_NAMES[order.tier]} · ${PERIOD_NAMES[order.period]}`;
-
   return (
     <div className="card text-center" aria-live="polite">
       {order.status === "paid" ? (
@@ -51,15 +38,11 @@ export function OrderStatus({ initial }: { initial: Order }) {
           <div aria-hidden className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-ok/10 text-2xl text-ok">
             ✓
           </div>
-          <h1 className="text-2xl font-semibold">Payment received</h1>
+          <h1 className="text-2xl font-semibold">Wallet credited</h1>
           <p className="mt-2 text-muted">
-            Your {TIER_NAMES[order.tier]} plan is active
-            {order.plan_expires_at ? ` until ${formatDate(order.plan_expires_at)}` : ""}. A receipt is on its way to your
-            inbox.
+            {formatVnd(order.amount_vnd)} has been added to your Chippi wallet. A receipt is on its way to your inbox.
           </p>
-          <Link href="/dashboard" className="btn btn-primary mt-6">
-            Go to dashboard
-          </Link>
+          <Link href="/billing" className="btn btn-primary mt-6">See wallet</Link>
         </>
       ) : order.status === "pending" ? (
         <>
@@ -67,13 +50,11 @@ export function OrderStatus({ initial }: { initial: Order }) {
           <h1 className="text-2xl font-semibold">Waiting for your payment</h1>
           <p className="mt-2 text-muted">
             {gaveUp
-              ? "We have not received it yet. If you have paid, your plan updates as soon as the bank confirms; you can close this page."
+              ? "We have not received it yet. If you paid, your wallet will be credited as soon as the bank confirms; you can close this page."
               : "This usually takes a few seconds after the transfer."}
           </p>
           {order.checkout_url ? (
-            <a href={order.checkout_url} className="btn btn-ghost mt-6">
-              Back to the payment page
-            </a>
+            <a href={order.checkout_url} className="btn btn-ghost mt-6">Back to the payment page</a>
           ) : null}
         </>
       ) : (
@@ -81,15 +62,11 @@ export function OrderStatus({ initial }: { initial: Order }) {
           <h1 className="text-2xl font-semibold">
             {order.status === "cancelled" ? "Payment cancelled" : "Payment link expired"}
           </h1>
-          <p className="mt-2 text-muted">No payment was received for this order. You can start again from Billing.</p>
-          <Link href="/billing" className="btn btn-primary mt-6">
-            Back to billing
-          </Link>
+          <p className="mt-2 text-muted">No payment was received for this order. Start a new top-up from your wallet.</p>
+          <Link href="/billing" className="btn btn-primary mt-6">Back to wallet</Link>
         </>
       )}
-      <p className="mt-6 text-xs text-muted">
-        Order #{order.order_code} · {plan} · {formatVnd(order.amount)}
-      </p>
+      <p className="mt-6 text-xs text-muted">Order #{order.order_code} · {formatVnd(order.amount_vnd)}</p>
     </div>
   );
 }

@@ -3,18 +3,20 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module';
 import { User } from '../auth/entities/user.entity';
 import { MailModule } from '../mail/mail.module';
+import { WalletModule } from '../wallet/wallet.module';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
-import { PaymentOrder } from './entities/payment-order.entity';
+import { WalletTopupOrder } from './entities/wallet-topup-order.entity';
 import { PAYMENT_GATEWAY } from './payment-gateway';
 import { PayosGateway } from './payos/payos.gateway';
 
-/** Prepaid plans through PayOS (phase 4). */
+/** VND wallet top-ups through PayOS. */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([PaymentOrder, User]),
+    TypeOrmModule.forFeature([WalletTopupOrder, User]),
     AuthModule,
     MailModule,
+    WalletModule,
   ],
   controllers: [BillingController],
   providers: [

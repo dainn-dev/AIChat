@@ -50,19 +50,28 @@ describe('Auth (e2e)', () => {
     expect(res.body.access_token).toEqual(expect.any(String));
     expect(res.body.refresh_token).toEqual(expect.any(String));
 
-    // Counters start at zero with the free-tier limits.
+    // Historical counters start at zero and the wallet has no periodic limits.
     const me = await http()
       .get('/me')
       .set('Authorization', `Bearer ${res.body.access_token}`);
     expect(me.status).toBe(200);
     expect(me.body.usage).toMatchObject({
       replies_used: 0,
-      replies_limit: 20,
+      replies_limit: null,
       screenshots_used: 0,
-      screenshots_limit: 5,
+      screenshots_limit: null,
+      wallet: { currency: 'VND', balance_vnd: 0 },
       metrics: {
-        assist: { used: 0, limit: 30, period: 'day' },
-        stt_seconds: { used: 0, limit: 1800, period: 'month' },
+        assist: {
+          used: 0,
+          limit: null,
+          period: 'day',
+        },
+        stt_seconds: {
+          used: 0,
+          limit: null,
+          period: 'month',
+        },
       },
     });
     expect(res.body.user).toMatchObject({

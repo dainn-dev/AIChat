@@ -1,69 +1,39 @@
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
-import { UsageConfig } from '../config/configuration';
+import { WalletConfig } from '../config/configuration';
 import { buildDataSourceOptions } from '../database/data-source-options';
-import { QuotaExceededException } from './exceptions/quota-exceeded.exception';
+import { InsufficientBalanceException } from '../wallet/exceptions/insufficient-balance.exception';
+import {
+  PRICE_BOOK_VERSION,
+  requestCharge,
+  Sku,
+  speechCharge,
+} from '../wallet/price-book';
+import { WalletService } from '../wallet/wallet.service';
 import { Tier, UsageMetric } from './usage.constants';
 import { UsageService } from './usage.service';
 
 /**
- * The single highest-value test for WS-6 (DAI-130 AC, DAI-124 §6): under
- * concurrent load the daily counter must NEVER race past the limit.
- *
- * Requires a real PostgreSQL (the guarantee lives in the atomic
- * `INSERT ... ON CONFLICT DO UPDATE ... WHERE count < limit`, not in JS), so it
- * is gated behind USAGE_DB_TEST=1 and skipped in environments without a DB.
+ * Proves the wallet's non-overspend guarantee in PostgreSQL, where the atomic
+ * conditional UPDATE and transaction semantics actually live.
  *
  *   USAGE_DB_TEST=1 npm test -- usage.service.integration
  */
 const RUN = process.env.USAGE_DB_TEST === '1';
 const describeDb = RUN ? describe : describe.skip;
 
-const USAGE_CONFIG: UsageConfig = {
-  free: {
-    repliesPerDay: 20,
-    screenshotsPerDay: 5,
-    assistPerDay: 30,
-    copilotPerDay: 0,
-    visionPerDay: 0,
-    sttSecondsPerMonth: 1800,
-    ttsCharsPerMonth: 0,
-    dailySpendCapMicroUsd: null,
-  },
-  pro: {
-    repliesPerDay: null,
-    screenshotsPerDay: null,
-    assistPerDay: null,
-    copilotPerDay: null,
-    visionPerDay: 200,
-    sttSecondsPerMonth: 144000,
-    ttsCharsPerMonth: 300000,
-    dailySpendCapMicroUsd: 20_000_000,
-  },
-  plus: {
-    repliesPerDay: 300,
-    screenshotsPerDay: 50,
-    assistPerDay: 500,
-    copilotPerDay: 200,
-    visionPerDay: 20,
-    sttSecondsPerMonth: 36000,
-    ttsCharsPerMonth: 0,
-    dailySpendCapMicroUsd: 5_000_000,
-  },
-  max: {
-    repliesPerDay: null,
-    screenshotsPerDay: null,
-    assistPerDay: null,
-    copilotPerDay: null,
-    visionPerDay: 200,
-    sttSecondsPerMonth: 144000,
-    ttsCharsPerMonth: 300000,
-    dailySpendCapMicroUsd: 50_000_000,
-  },
+const WALLET_CONFIG: WalletConfig = {
+  chargingEnabled: true,
+  minTopupVnd: 10_000,
+  maxTopupVnd: 10_000_000,
+  topupStepVnd: 1_000,
 };
 
-describeDb('UsageService (integration, real Postgres)', () => {
+/** A 50 VND reply-suggestion charge (no conversation characters). */
+const reply = requestCharge(UsageMetric.Reply, Sku.ReplySuggest, 0);
+
+describeDb('UsageService wallet concurrency (real Postgres)', () => {
   let dataSource: DataSource;
   let service: UsageService;
 
@@ -81,147 +51,116 @@ describeDb('UsageService (integration, real Postgres)', () => {
     });
     await dataSource.initialize();
     await dataSource.runMigrations();
-
     const config = {
-      getOrThrow: () => USAGE_CONFIG,
+      getOrThrow: (namespace: string) => {
+        if (namespace !== 'wallet') throw new Error(`unexpected ${namespace}`);
+        return WALLET_CONFIG;
+      },
     } as unknown as ConfigService;
-    service = new UsageService(dataSource, config);
+    service = new UsageService(
+      dataSource,
+      new WalletService(dataSource, config),
+    );
   }, 30_000);
 
   afterAll(async () => {
     if (dataSource?.isInitialized) await dataSource.destroy();
   });
 
-  const finalCount = async (
-    userId: string,
-    metric: UsageMetric,
-    date: string,
-  ): Promise<number> => {
-    const rows: Array<{ count: number }> = await dataSource.query(
-      `SELECT count FROM usage_counters
-        WHERE user_id = $1 AND metric = $2 AND usage_date = $3`,
-      [userId, metric, date],
+  async function fundedUser(balanceVnd: number): Promise<string> {
+    const id = randomUUID();
+    await dataSource.query(`INSERT INTO users (id, email) VALUES ($1, $2)`, [
+      id,
+      `${id}@wallet.test`,
+    ]);
+    await dataSource.query(
+      `INSERT INTO wallets (user_id, balance_vnd) VALUES ($1, $2)`,
+      [id, balanceVnd],
     );
-    return rows.length ? Number(rows[0].count) : 0;
-  };
+    return id;
+  }
 
-  it('never over-counts replies under concurrent load (20 ok, rest rejected)', async () => {
-    const userId = randomUUID();
+  async function balance(userId: string): Promise<number> {
+    const rows = (await dataSource.query(
+      `SELECT balance_vnd::text FROM wallets WHERE user_id = $1`,
+      [userId],
+    )) as Array<{ balance_vnd: string }>;
+    return Number(rows[0].balance_vnd);
+  }
+
+  async function count(userId: string, metric: UsageMetric): Promise<number> {
+    const rows = (await dataSource.query(
+      `SELECT COALESCE(SUM(count), 0)::text AS count
+         FROM usage_counters WHERE user_id = $1 AND metric = $2`,
+      [userId, metric],
+    )) as Array<{ count: string }>;
+    return Number(rows[0].count);
+  }
+
+  it('never overspends or makes balance negative under concurrent debits', async () => {
+    const userId = await fundedUser(1_000); // exactly 20 replies at 50 VND
     const now = new Date('2026-06-14T10:00:00Z');
-    const ATTEMPTS = 60;
-
     const results = await Promise.allSettled(
-      Array.from({ length: ATTEMPTS }, () =>
-        service.reserve(userId, Tier.Free, UsageMetric.Reply, now),
+      Array.from({ length: 60 }, () =>
+        service.reserve(userId, Tier.Free, reply, now),
       ),
     );
 
-    const ok = results.filter((r) => r.status === 'fulfilled').length;
+    const succeeded = results.filter((result) => result.status === 'fulfilled');
     const rejected = results.filter(
-      (r) =>
-        r.status === 'rejected' && r.reason instanceof QuotaExceededException,
-    ).length;
+      (result) =>
+        result.status === 'rejected' &&
+        result.reason instanceof InsufficientBalanceException,
+    );
+    expect(succeeded).toHaveLength(20);
+    expect(rejected).toHaveLength(40);
+    expect(await balance(userId)).toBe(0);
+    expect(await count(userId, UsageMetric.Reply)).toBe(20);
 
-    expect(ok).toBe(20);
-    expect(rejected).toBe(ATTEMPTS - 20);
-    expect(await finalCount(userId, UsageMetric.Reply, '2026-06-14')).toBe(20);
-  });
+    const ledger = (await dataSource.query(
+      `SELECT COUNT(*)::text AS count, COALESCE(SUM(delta_vnd), 0)::text AS total,
+              MIN(sku) AS sku, MIN(price_version) AS price_version
+         FROM wallet_ledger WHERE user_id = $1 AND reason = 'charge'`,
+      [userId],
+    )) as Array<{
+      count: string;
+      total: string;
+      sku: string;
+      price_version: string;
+    }>;
+    expect(Number(ledger[0].count)).toBe(20);
+    expect(Number(ledger[0].total)).toBe(-1_000);
+    expect(ledger[0].sku).toBe(Sku.ReplySuggest);
+    expect(ledger[0].price_version).toBe(PRICE_BOOK_VERSION);
+  }, 30_000);
 
-  it('never over-counts screenshots under concurrent load (5 ok)', async () => {
-    const userId = randomUUID();
+  it('refunds failed provider work in the same units it reserved', async () => {
+    const userId = await fundedUser(100);
     const now = new Date('2026-06-14T10:00:00Z');
+    const failure = new Error('provider failed');
 
-    const results = await Promise.allSettled(
-      Array.from({ length: 25 }, () =>
-        service.reserve(userId, Tier.Free, UsageMetric.Screenshot, now),
+    await expect(
+      service.runWithCharge(
+        userId,
+        Tier.Free,
+        speechCharge(15),
+        async () => {
+          throw failure;
+        },
+        now,
       ),
-    );
+    ).rejects.toBe(failure);
 
-    expect(results.filter((r) => r.status === 'fulfilled').length).toBe(5);
-    expect(await finalCount(userId, UsageMetric.Screenshot, '2026-06-14')).toBe(
-      5,
-    );
-  });
-
-  it('the 20th reply succeeds and the 21st is rejected (sequential boundary)', async () => {
-    const userId = randomUUID();
-    const now = new Date('2026-06-14T10:00:00Z');
-
-    for (let i = 0; i < 20; i++) {
-      await expect(
-        service.reserve(userId, Tier.Free, UsageMetric.Reply, now),
-      ).resolves.toBeUndefined();
-    }
-    await expect(
-      service.reserve(userId, Tier.Free, UsageMetric.Reply, now),
-    ).rejects.toBeInstanceOf(QuotaExceededException);
-  });
-
-  it('resets across the UTC day boundary (AC-Q1)', async () => {
-    const userId = randomUUID();
-    const day1 = new Date('2026-06-14T10:00:00Z');
-    const day2 = new Date('2026-06-15T10:00:00Z');
-
-    for (let i = 0; i < 20; i++) {
-      await service.reserve(userId, Tier.Free, UsageMetric.Reply, day1);
-    }
-    await expect(
-      service.reserve(userId, Tier.Free, UsageMetric.Reply, day1),
-    ).rejects.toBeInstanceOf(QuotaExceededException);
-
-    // New day = new key = fresh allowance.
-    await expect(
-      service.reserve(userId, Tier.Free, UsageMetric.Reply, day2),
-    ).resolves.toBeUndefined();
-    expect(await finalCount(userId, UsageMetric.Reply, '2026-06-15')).toBe(1);
-  });
-
-  it('lets Pro exceed Free limits (AC-Q2: unlimited counts)', async () => {
-    const userId = randomUUID();
-    const now = new Date('2026-06-14T10:00:00Z');
-
-    for (let i = 0; i < 50; i++) {
-      await expect(
-        service.reserve(userId, Tier.Pro, UsageMetric.Reply, now),
-      ).resolves.toBeUndefined();
-    }
-    expect(await finalCount(userId, UsageMetric.Reply, '2026-06-14')).toBe(50);
-  });
-
-  it('refunds a released reservation, freeing the slot again', async () => {
-    const userId = randomUUID();
-    const now = new Date('2026-06-14T10:00:00Z');
-
-    for (let i = 0; i < 20; i++) {
-      await service.reserve(userId, Tier.Free, UsageMetric.Reply, now);
-    }
-    // At the limit; release one (simulating a failed LLM call) frees a slot.
-    await service.release(userId, UsageMetric.Reply, now);
-    expect(await finalCount(userId, UsageMetric.Reply, '2026-06-14')).toBe(19);
-
-    await expect(
-      service.reserve(userId, Tier.Free, UsageMetric.Reply, now),
-    ).resolves.toBeUndefined();
-    expect(await finalCount(userId, UsageMetric.Reply, '2026-06-14')).toBe(20);
-  });
-
-  it('enforces and accumulates the Pro spend cap', async () => {
-    const userId = randomUUID();
-    const now = new Date('2026-06-14T10:00:00Z');
-
-    await expect(
-      service.assertUnderSpendCap(userId, Tier.Pro, now),
-    ).resolves.toBeUndefined();
-
-    await service.recordSpend(userId, 19_999_999, now);
-    await expect(
-      service.assertUnderSpendCap(userId, Tier.Pro, now),
-    ).resolves.toBeUndefined();
-
-    await service.recordSpend(userId, 2, now);
-    expect(await service.getSpentMicroUsd(userId, now)).toBe(20_000_001);
-    await expect(
-      service.assertUnderSpendCap(userId, Tier.Pro, now),
-    ).rejects.toBeInstanceOf(Error);
+    expect(await balance(userId)).toBe(100);
+    expect(await count(userId, UsageMetric.SttSeconds)).toBe(0);
+    const reasons = (await dataSource.query(
+      `SELECT reason, delta_vnd::text FROM wallet_ledger
+        WHERE user_id = $1 ORDER BY created_at`,
+      [userId],
+    )) as Array<{ reason: string; delta_vnd: string }>;
+    expect(reasons).toEqual([
+      { reason: 'charge', delta_vnd: '-45' },
+      { reason: 'refund', delta_vnd: '45' },
+    ]);
   });
 });

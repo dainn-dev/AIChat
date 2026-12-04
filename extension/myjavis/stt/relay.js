@@ -7,20 +7,19 @@ import { parseLines, parseTermPairs } from '../lib/settings.js';
 const KEEPALIVE_MS = 10_000;
 const MAX_RECONNECT = 5;
 const CLOSE_WAIT_MS = 3000;
-const LOW_MINUTES = 5;
-
-/** Close codes after which reconnecting cannot help (docs/extension-api.md). */
 const FATAL = {
     4000: 'BAD_REQUEST',
     4008: 'START_TIMEOUT',
     4009: 'TOO_MANY_STREAMS',
-    4402: 'SPEND_CAP_EXCEEDED',
+    4402: 'INSUFFICIENT_BALANCE',
+    // Compatibility with the previous quota-based relay.
     4429: 'QUOTA_EXCEEDED',
 };
 const MESSAGES = {
     TOO_MANY_STREAMS: 'Another live session is already using speech. Stop it first.',
     START_TIMEOUT: 'The speech service did not get the start message in time.',
-    QUOTA_EXCEEDED: friendlyMessage('QUOTA_EXCEEDED', '', { metric: 'stt_seconds', scope: 'monthly' }),
+    INSUFFICIENT_BALANCE: friendlyMessage('INSUFFICIENT_BALANCE', '', { metric: 'stt_seconds' }),
+    QUOTA_EXCEEDED: friendlyMessage('QUOTA_EXCEEDED'),
 };
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Number(n) || 2000));
@@ -75,6 +74,7 @@ export class RelayClient {
         this.ws = ws;
         this._ready = false;
         this._error = null;
+        this._reportedErrorCode = null;
         ws.onopen = () => ws.send(JSON.stringify(startMessage(token, this._settings)));
         ws.onmessage = (e) => {
             if (typeof e.data !== 'string') return;
@@ -101,9 +101,6 @@ export class RelayClient {
                 this._keepalive = setInterval(() => this.ws?.readyState === 1
                     && this.ws.send('{"type":"keepalive"}'), KEEPALIVE_MS);
                 this.cb.onStatus('connected');
-                if (msg.remaining_seconds !== null && msg.remaining_seconds < LOW_MINUTES * 60) {
-                    this.cb.onError(`${Math.max(0, Math.floor(msg.remaining_seconds / 60))} minutes of live subtitles left this month.`);
-                }
                 return;
             case 'provisional':
                 return this.cb.onProvisional(String(msg.text || ''));
@@ -123,8 +120,12 @@ export class RelayClient {
                 return this._done?.();
             case 'error':
                 this._error = msg;
-                // Sent without closing when the daily cap stops translations.
-                if (msg.code === 'SPEND_CAP_EXCEEDED') this.cb.onError(friendlyMessage(msg.code, msg.message));
+                // Translation can report a low wallet without closing speech. Remember that it was shown so a
+                // fatal close carrying the same code does not duplicate the message.
+                if (msg.code === 'INSUFFICIENT_BALANCE') {
+                    this._reportedErrorCode = msg.code;
+                    this.cb.onError(friendlyMessage(msg.code, msg.message));
+                }
                 return;
         }
     }
@@ -141,11 +142,13 @@ export class RelayClient {
             return void this._open(true);
         }
         const code = FATAL[e.code] || (e.code === 4001 ? 'UNAUTHORIZED' : null)
-            // A normal close we did not ask for: the month ran out mid-stream.
+            // A normal close may follow a wallet error sent just before stop.
             || (e.code === 1000 && this._error ? this._error.code : null);
         if (code) {
             this.cb.onStatus('error');
-            this.cb.onError(MESSAGES[code] || friendlyMessage(code, this._error?.message));
+            if (this._reportedErrorCode !== code) {
+                this.cb.onError(MESSAGES[code] || friendlyMessage(code, this._error?.message));
+            }
             return;
         }
         if (this._attempts >= MAX_RECONNECT) {

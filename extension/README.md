@@ -11,7 +11,9 @@ npm run typecheck && npm test
 Every AI feature (translate, tone, draft, reply, live subtitles, copilot,
 summary, screen reading) goes through the Chippi backend
 (`backend/docs/extension-api.md`). The extension holds no provider URL, model
-or key; the server picks them and meters the plan.
+or key; the server charges the published wallet price and refunds failed
+provider work. There is no own-API-key mode: provider keys saved by older
+builds are deleted when the service worker starts (`purgeOwnKeySettings`).
 
 Build-time URLs (defaults are for local dev):
 
@@ -37,14 +39,10 @@ The portal needs the extension id in `NEXT_PUBLIC_EXTENSION_IDS`. An unpacked
 build gets an id from its folder path, so it changes from machine to machine
 unless the manifest has a `key`.
 
-### Own API keys (Max plan)
+### Chat-page requests
 
-On Max, the options page can switch to the user's own LLM and speech keys
-(`own_keys`). They live in `storage.local` and are used only while the plan is
-Max; on any other plan the backend is used.
-
-- Requests from chat pages are re-validated field by field (`core/content-api.ts`);
-  prompts for own keys treat chat text as data (`core/prompts.ts`).
+- Requests from chat pages are re-validated field by field (`core/content-api.ts`)
+  before they are sent to the service; prompts are built server-side.
 - `spike/probe.js` is the phase 0 DOM probe (usage is in its header). It is not shipped.
 
 ## Live subtitles & copilot (MyJavis)
@@ -55,6 +53,6 @@ Max; on any other plan the backend is used.
 popup (**Phụ đề & Copilot**) or with `Alt+Shift+J`; its settings are on the
 extension's options page. Its tests run with `npm test` (`node --test`).
 
-Storage keys: `aichat_settings` (AIChat); `settings`, `secrets` and
-`chippi_auth` (MyJavis). Messages: MyJavis uses `to: 'sw' | 'offscreen' | 'ui'`,
+Storage keys: `aichat_settings` (AIChat); `settings` and `chippi_auth`
+(MyJavis). Messages: MyJavis uses `to: 'sw' | 'offscreen' | 'ui'`,
 AIChat uses `type` only, and each listener ignores the other's.

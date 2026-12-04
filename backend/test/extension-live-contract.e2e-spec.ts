@@ -8,8 +8,9 @@ import configuration, { AuthConfig } from '../src/config/configuration';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 import { AiPipelineService } from '../src/ai/pipeline/ai-pipeline.service';
 import { UsageService } from '../src/usage/usage.service';
-import { QuotaExceededException } from '../src/usage/exceptions/quota-exceeded.exception';
 import { UsageMetric } from '../src/usage/usage.constants';
+import { Sku } from '../src/wallet/price-book';
+import { InsufficientBalanceException } from '../src/wallet/exceptions/insufficient-balance.exception';
 import { ExtensionController } from '../src/extension/extension.controller';
 import { ExtensionService } from '../src/extension/extension.service';
 import { LiveController } from '../src/live/live.controller';
@@ -18,7 +19,7 @@ import { LiveService } from '../src/live/live.service';
 /**
  * Browser extension HTTP contract (`/v1/ext/*`, `/v1/live/*`), NO database.
  * Real controllers, services, JwtAuthGuard, pipe and filter; the AI pipeline
- * and usage are mocked. Pins validation, plan gates, error codes and the SSE
+ * and usage are mocked. Pins validation, wallet charges, error codes and the SSE
  * format of `/v1/live/hints`. Contract: docs/extension-api.md.
  */
 describe('Extension contract (e2e, no DB)', () => {
@@ -27,8 +28,7 @@ describe('Extension contract (e2e, no DB)', () => {
 
   const pipeline = { completeText: jest.fn(), streamText: jest.fn() };
   const usage = {
-    runWithQuota: jest.fn(),
-    assertUnderSpendCap: jest.fn(),
+    runWithCharge: jest.fn(),
     getUsageSummary: jest.fn(),
   };
 
@@ -90,11 +90,13 @@ describe('Extension contract (e2e, no DB)', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    usage.runWithQuota.mockImplementation(
+    usage.runWithCharge.mockImplementation(
       (_u, _t, _m, work: () => Promise<unknown>) => work(),
     );
-    usage.assertUnderSpendCap.mockResolvedValue(undefined);
-    usage.getUsageSummary.mockResolvedValue({ metrics: {} });
+    usage.getUsageSummary.mockResolvedValue({
+      wallet: { currency: 'VND', balance_vnd: 100_000 },
+      metrics: {},
+    });
   });
 
   it('needs a token', async () => {
@@ -113,7 +115,13 @@ describe('Extension contract (e2e, no DB)', () => {
         .set(as('free'))
         .send({ text: 'Hello', lang: 'vi' });
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ texts: ['Xin chào'], usage: { metrics: {} } });
+      expect(res.body).toEqual({
+        texts: ['Xin chào'],
+        usage: {
+          wallet: { currency: 'VND', balance_vnd: 100_000 },
+          metrics: {},
+        },
+      });
     });
 
     it('rejects unknown fields such as a model or key', async () => {
@@ -125,28 +133,51 @@ describe('Extension contract (e2e, no DB)', () => {
       expect(pipeline.completeText).not.toHaveBeenCalled();
     });
 
-    it('answers 403 UPGRADE_REQUIRED for auto-translate on Free', async () => {
+    it('allows wallet-funded auto-translate on the legacy Free tier', async () => {
+      pipeline.completeText.mockResolvedValue('<result>Xin chào</result>');
       const res = await http()
         .post('/v1/ext/translate')
         .set(as('free'))
         .send({ text: 'Hello', lang: 'vi', auto: true });
-      expect(res.status).toBe(403);
-      expect(res.body.error).toMatchObject({
-        code: 'UPGRADE_REQUIRED',
-        details: { feature: 'auto_translate', required_tier: 'plus' },
-      });
+      expect(res.status).toBe(200);
+      expect(res.body.texts).toEqual(['Xin chào']);
+      // Auto-translate uses the translate-message price: 20₫ + 7₫ per 100 chars.
+      expect(usage.runWithCharge).toHaveBeenCalledWith(
+        'user-free',
+        'free',
+        {
+          sku: Sku.TranslateMessage,
+          metric: UsageMetric.Assist,
+          units: 1,
+          vnd: 27,
+        },
+        expect.any(Function),
+      );
     });
 
-    it('answers 429 QUOTA_EXCEEDED when the day is used up', async () => {
-      usage.runWithQuota.mockRejectedValue(
-        new QuotaExceededException(UsageMetric.Assist, 30),
+    it('answers 402 INSUFFICIENT_BALANCE when the wallet cannot reserve work', async () => {
+      usage.runWithCharge.mockRejectedValue(
+        new InsufficientBalanceException({
+          metric: UsageMetric.Assist,
+          units: 1,
+          requiredVnd: 50,
+          balanceVnd: 25,
+        }),
       );
       const res = await http()
         .post('/v1/ext/tone')
         .set(as('free'))
         .send({ text: 'hey', tone: 'Formal' });
-      expect(res.status).toBe(429);
-      expect(res.body.error.code).toBe('QUOTA_EXCEEDED');
+      expect(res.status).toBe(402);
+      expect(res.body.error).toMatchObject({
+        code: 'INSUFFICIENT_BALANCE',
+        details: {
+          metric: 'assist',
+          units: 1,
+          required_vnd: 50,
+          balance_vnd: 25,
+        },
+      });
     });
 
     it('answers 502 AI_BAD_OUTPUT on reasoning', async () => {
@@ -178,6 +209,17 @@ describe('Extension contract (e2e, no DB)', () => {
       expect(res.body).toEqual({ text: 'Triển khai xong' });
       expect(pipeline.completeText.mock.calls[0][0].user).toContain(
         'Deploy = Triển khai',
+      );
+      expect(usage.runWithCharge).toHaveBeenCalledWith(
+        'user-free',
+        'free',
+        {
+          sku: Sku.LiveSubtitleLine,
+          metric: UsageMetric.Assist,
+          units: 1,
+          vnd: 30,
+        },
+        expect.any(Function),
       );
     });
 
@@ -214,13 +256,27 @@ describe('Extension contract (e2e, no DB)', () => {
       ]);
     });
 
-    it('answers a plan gate on hints as plain JSON, before the stream', async () => {
+    it('streams wallet-funded hints on the legacy Free tier', async () => {
+      pipeline.streamText.mockImplementation(
+        async (_p, _t, _c, onDelta: (d: string) => void) => {
+          onDelta('- Yes');
+          return '- Yes';
+        },
+      );
       const res = await http()
         .post('/v1/live/hints')
         .set(as('free'))
         .send(hints);
-      expect(res.status).toBe(403);
-      expect(res.body.error.code).toBe('UPGRADE_REQUIRED');
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/text\/event-stream/);
+      expect(res.text).toContain('"done":true');
+      // Priced by the characters sent: 40₫ + 8₫ per started 1,000.
+      expect(usage.runWithCharge).toHaveBeenCalledWith(
+        'user-free',
+        'free',
+        { sku: Sku.LiveHints, metric: UsageMetric.Copilot, units: 1, vnd: 48 },
+        expect.any(Function),
+      );
     });
 
     it('reports a failure after the first delta inside the stream', async () => {
@@ -239,15 +295,21 @@ describe('Extension contract (e2e, no DB)', () => {
       expect(res.text).not.toContain('sk-secret');
     });
 
-    it('reads a screen frame above the default body limit', async () => {
+    it('reads a screen frame above the default body limit on the legacy Free tier', async () => {
       pipeline.completeText.mockResolvedValue('Slide: Roadmap');
       const image = `data:image/jpeg;base64,${'A'.repeat(1_000_000)}`;
       const res = await http()
         .post('/v1/live/vision')
-        .set(as('plus'))
+        .set(as('free'))
         .send({ image, language: 'vi' });
       expect(res.status).toBe(200);
       expect(res.body.text).toBe('Slide: Roadmap');
+      expect(usage.runWithCharge).toHaveBeenCalledWith(
+        'user-free',
+        'free',
+        { sku: Sku.LiveVision, metric: UsageMetric.Vision, units: 1, vnd: 150 },
+        expect.any(Function),
+      );
     });
 
     it('refuses anything but an image data URL', async () => {

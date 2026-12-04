@@ -362,6 +362,7 @@ internal fun AiFailure.messageRes(): Int = when (this) {
     AiFailure.EMPTY_PROMPT -> R.string.aichat__ai__error_empty_prompt
     AiFailure.TOO_LONG -> R.string.aichat__ai__error_too_long
     AiFailure.NOT_SIGNED_IN -> R.string.aichat__ai__error_not_signed_in
+    AiFailure.BALANCE -> R.string.aichat__ai__error_balance
     AiFailure.QUOTA -> R.string.aichat__ai__error_quota
     AiFailure.NETWORK -> R.string.aichat__ai__error_network
     AiFailure.TIMEOUT -> R.string.aichat__ai__error_timeout

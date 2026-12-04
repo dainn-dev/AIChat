@@ -1,57 +1,50 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { api, ApiError, type BillingPeriod, type Order, type PaidTier, type Tokens } from "@/lib/api";
+import { api, ApiError, type Order } from "@/lib/api";
 import { requireToken } from "@/lib/auth";
-import { refreshToken, setSession } from "@/lib/session";
 import type { FormState } from "./state";
 
-const TIERS: PaidTier[] = ["plus", "pro", "max"];
-const PERIODS: BillingPeriod[] = ["month", "year"];
-
-/** Starts a checkout and sends the browser to the PayOS payment page. */
+/** Starts a wallet top-up checkout and redirects to the PayOS payment page. */
 export async function startCheckout(_: FormState, form: FormData): Promise<FormState> {
-  const tier = String(form.get("tier")) as PaidTier;
-  const period = String(form.get("period")) as BillingPeriod;
-  if (!TIERS.includes(tier) || !PERIODS.includes(period)) return { error: "Pick a plan." };
+  const amount = Number(form.get("amount"));
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    return { error: "Enter a valid top-up amount." };
+  }
+
   const token = await requireToken();
   let url: string;
   try {
-    const res = await api<{ checkout_url: string }>("/v1/billing/checkout", { token, body: { tier, period } });
-    url = res.checkout_url;
-  } catch (err) {
-    if (err instanceof ApiError) {
-      if (err.status === 401) redirect("/login?next=/billing");
-      return { error: err.message };
+    const result = await api<{ checkout_url: string }>("/v1/billing/checkout", {
+      token,
+      body: { amount },
+    });
+    url = result.checkout_url;
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.status === 401) redirect("/login?next=/billing");
+      return { error: error.message };
     }
-    throw err;
+    throw error;
   }
-  if (!/^https?:\/\//.test(url)) return { error: "The payment page is unavailable. Try again." };
+
+  try {
+    const target = new URL(url);
+    if (target.protocol !== "https:" && target.protocol !== "http:") throw new Error();
+  } catch {
+    return { error: "The payment page is unavailable. Try again." };
+  }
   redirect(url);
 }
 
-/** One order, checked with PayOS by the backend while it is pending. */
+/** One owner-scoped order, reconciled with PayOS while still pending. */
 export async function getOrder(orderCode: number): Promise<Order | null> {
   const token = await requireToken();
   try {
     return await api<Order>(`/v1/billing/orders/${orderCode}`, { token });
-  } catch (err) {
-    if (!(err instanceof ApiError)) throw err;
-    if (err.status === 401) redirect(`/login?next=/billing/orders/${orderCode}`);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect(`/login?next=/billing/orders/${orderCode}`);
     return null;
-  }
-}
-
-/**
- * Rotates the session after a payment so the access token carries the new
- * plan at once (it would otherwise within the token's lifetime).
- */
-export async function syncSession(): Promise<void> {
-  const token = await refreshToken();
-  if (!token) return;
-  try {
-    await setSession(await api<Tokens>("/auth/refresh", { body: { refresh_token: token } }));
-  } catch {
-    // The proxy refreshes before the token expires anyway.
   }
 }

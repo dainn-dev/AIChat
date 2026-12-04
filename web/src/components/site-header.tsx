@@ -21,7 +21,7 @@ export async function SiteHeader() {
                 Dashboard
               </Link>
               <Link href="/billing" className="hidden rounded-lg px-3 py-2 text-muted hover:text-foreground sm:inline-flex">
-                Billing
+                Wallet
               </Link>
               <Link href="/account" className="rounded-lg px-3 py-2 text-muted hover:text-foreground">
                 Account

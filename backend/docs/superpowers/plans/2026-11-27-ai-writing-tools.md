@@ -126,7 +126,7 @@ it('rejects an unknown mode', async () => {
 
 **Files:**
 - Modify: `backend/src/ai/enums/source.enum.ts` (`AiRequestType` + `Proofread`, `Summarize`, `Compose`, `Chat`)
-- Create: `backend/src/database/migrations/1719200000000-AiRequestTypeWriting.ts` (follow `1718500000000-AiRequestTypeKeyboard.ts`: `ADD VALUE IF NOT EXISTS` for `proofread`, `summarize`, `compose`, `chat`; `down()` no-op)
+- Create: `backend/src/database/migrations/1719500000000-AiRequestTypeWriting.ts` (follow `1718500000000-AiRequestTypeKeyboard.ts`: `ADD VALUE IF NOT EXISTS` for `proofread`, `summarize`, `compose`, `chat`; `down()` no-op)
 - Create: `backend/src/keyboard/dto/keyboard-writing.dto.ts`
 - Modify: `context-builder.ts`, `ai-pipeline.service.ts`, `stub-llm.provider.ts`, `keyboard.controller.ts`, `keyboard.service.ts`
 - Test: `context-builder.spec.ts`, `ai-pipeline.service.spec.ts`, `keyboard.service.spec.ts`

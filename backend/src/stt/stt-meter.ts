@@ -1,11 +1,14 @@
 import { Logger } from '@nestjs/common';
 import { Tier } from '../common/tiers';
-import { QuotaExceededException } from '../usage/exceptions/quota-exceeded.exception';
+import { InsufficientBalanceException } from '../wallet/exceptions/insufficient-balance.exception';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { secondPriceVnd, Sku, speechCharge } from '../wallet/price-book';
 import { BYTES_PER_SECOND } from './upstream/stt-upstream';
 
 const METRIC = UsageMetric.SttSeconds;
+/** Live speech with translation (Soniox translates in the same stream). */
+const PRICE_PER_SECOND = secondPriceVnd(Sku.SpeechTranslate);
 
 export interface SttMeterOptions {
   /** Seconds reserved at a time. */
@@ -17,11 +20,9 @@ export interface SttMeterOptions {
 }
 
 /**
- * Meters one audio stream in `stt_seconds` with the usage contract (reserve →
- * release): seconds are reserved in blocks ahead of the audio, so a stream
- * never runs past the plan's monthly limit, and what was reserved but not
- * streamed is refunded when the stream ends. Audio time is counted from the
- * bytes received (16 kHz mono s16le = 32 000 bytes a second), not wall time.
+ * Wallet-meters one audio stream with reserve → release. Seconds are charged in
+ * small blocks before audio is forwarded. A final short block uses every
+ * affordable second, and unused reserved seconds are refunded on close.
  */
 export class SttMeter {
   private readonly logger = new Logger(SttMeter.name);
@@ -30,10 +31,12 @@ export class SttMeter {
   private readonly now: () => Date;
   private bytes = 0;
   private reserved = 0;
-  /** Each reservation with its time, to refund in the right month. */
+  /** Each reservation with its time, so refunds use the same accounting period. */
   private readonly blocks: { at: Date; seconds: number }[] = [];
   private pending?: Promise<void>;
   private exhausted = false;
+  private unavailable = false;
+  private lastBalanceError?: InsufficientBalanceException;
   private settled = false;
 
   constructor(
@@ -50,20 +53,21 @@ export class SttMeter {
     this.now = options.now ?? (() => new Date());
   }
 
-  /**
-   * Reserves the first block. Returns the seconds left this month after the
-   * stream's own use (null = unlimited). Throws {@link QuotaExceededException}
-   * when none are left.
-   */
-  async start(): Promise<number | null> {
-    const { used, limit } = await this.remaining();
-    if (limit !== null && limit - used <= 0) {
-      throw new QuotaExceededException(METRIC, limit);
-    }
+  /** Reserves the first block. Throws HTTP 402 when no second is affordable. */
+  async start(): Promise<null> {
     if (!(await this.reserveNext())) {
-      throw new QuotaExceededException(METRIC, limit ?? 0);
+      throw (
+        this.lastBalanceError ??
+        new InsufficientBalanceException({
+          metric: METRIC,
+          units: 1,
+          requiredVnd: PRICE_PER_SECOND,
+          balanceVnd: 0,
+        })
+      );
     }
-    return limit === null ? null : Math.max(0, limit - used);
+    // Kept null for wire compatibility: wallet billing has no monthly limit.
+    return null;
   }
 
   /** Seconds of audio received so far. */
@@ -71,13 +75,24 @@ export class SttMeter {
     return this.bytes / BYTES_PER_SECOND;
   }
 
+  /** True when metering failed for a reason other than insufficient funds. */
+  get failedUnavailable(): boolean {
+    return this.unavailable;
+  }
+
   /**
-   * Counts `bytes` of audio. Returns false once the monthly limit is reached
-   * and the reserved seconds are used up: the caller must stop the stream.
+   * Counts audio bytes. False means no further charged second is available; the
+   * caller must stop before forwarding this chunk to the provider.
    */
   add(bytes: number): boolean {
-    this.bytes += bytes;
-    const used = this.usedSeconds;
+    // A metering database failure is different from an exhausted wallet: stop immediately rather than continue a
+    // stream whose next reservation cannot be recorded. Wallet exhaustion may still use the exact paid boundary.
+    if (this.unavailable) return false;
+    const nextBytes = this.bytes + Math.max(0, bytes);
+    const used = nextBytes / BYTES_PER_SECOND;
+    // Never account or forward bytes beyond an already exhausted reservation.
+    if ((this.exhausted || this.pending) && used > this.reserved) return false;
+    this.bytes = nextBytes;
     if (
       !this.exhausted &&
       !this.pending &&
@@ -90,6 +105,7 @@ export class SttMeter {
         .catch((err: unknown) => {
           // No reservation, no audio: stop rather than stream unmetered.
           this.exhausted = true;
+          this.unavailable = true;
           this.logger.error(
             `Failed to reserve speech seconds for ${this.userId}`,
             err instanceof Error ? err.stack : String(err),
@@ -97,10 +113,10 @@ export class SttMeter {
         })
         .finally(() => (this.pending = undefined));
     }
-    return !(this.exhausted && used >= this.reserved);
+    return true;
   }
 
-  /** Refunds unused seconds and records the cost. Safe to call twice. */
+  /** Refunds unused seconds and records provider cost. Safe to call twice. */
   async settle(): Promise<void> {
     if (this.settled) return;
     this.settled = true;
@@ -108,7 +124,11 @@ export class SttMeter {
     let unused = this.reserved - Math.ceil(this.usedSeconds);
     for (let i = this.blocks.length - 1; i >= 0 && unused > 0; i--) {
       const take = Math.min(unused, this.blocks[i].seconds);
-      await this.usage.release(this.userId, METRIC, this.blocks[i].at, take);
+      await this.usage.release(
+        this.userId,
+        speechCharge(take),
+        this.blocks[i].at,
+      );
       unused -= take;
     }
     const price = this.options.pricePerHourMicroUsd ?? 0;
@@ -124,25 +144,43 @@ export class SttMeter {
     }
   }
 
-  /** Reserves a block, or what is left of the month when less. */
+  /** Reserves a full block, or a smaller block affordable by the wallet. */
   private async reserveNext(): Promise<boolean> {
     const at = this.now();
     try {
-      await this.usage.reserve(this.userId, this.tier, METRIC, at, this.block);
+      await this.usage.reserve(
+        this.userId,
+        this.tier,
+        speechCharge(this.block),
+        at,
+      );
       this.add_(at, this.block);
       return true;
     } catch (err) {
-      if (!(err instanceof QuotaExceededException)) throw err;
+      if (!(err instanceof InsufficientBalanceException)) throw err;
+      this.lastBalanceError = err;
     }
-    const { used, limit } = await this.remaining();
-    const left = limit === null ? 0 : Math.min(this.block, limit - used);
-    if (left <= 0) return false;
+
+    const balanceVnd = await this.walletBalance();
+    const affordable = Math.min(
+      this.block,
+      Math.floor(balanceVnd / PRICE_PER_SECOND),
+    );
+    if (affordable <= 0) return false;
     try {
-      await this.usage.reserve(this.userId, this.tier, METRIC, at, left);
-      this.add_(at, left);
+      await this.usage.reserve(
+        this.userId,
+        this.tier,
+        speechCharge(affordable),
+        at,
+      );
+      this.add_(at, affordable);
       return true;
     } catch (err) {
-      if (err instanceof QuotaExceededException) return false;
+      if (err instanceof InsufficientBalanceException) {
+        this.lastBalanceError = err;
+        return false;
+      }
       throw err;
     }
   }
@@ -152,13 +190,12 @@ export class SttMeter {
     this.blocks.push({ at, seconds });
   }
 
-  private async remaining(): Promise<{ used: number; limit: number | null }> {
+  private async walletBalance(): Promise<number> {
     const summary = await this.usage.getUsageSummary(
       this.userId,
       this.tier,
       this.now(),
     );
-    const m = summary.metrics?.[METRIC];
-    return { used: m?.used ?? 0, limit: m ? m.limit : null };
+    return summary.wallet?.balance_vnd ?? 0;
   }
 }

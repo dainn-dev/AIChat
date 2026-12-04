@@ -10,13 +10,11 @@ import {
 import { UsageMetric } from '../usage.constants';
 
 /**
- * One metered counter per (user, metric, day). The unique constraint is what
- * makes the atomic `INSERT ... ON CONFLICT DO UPDATE` reservation in
- * `UsageService` race-free: concurrent requests for the same slot serialize on
- * this row instead of each reading-then-writing past the limit.
+ * One historical usage counter per (user, metric, period key). Wallet balance,
+ * not this count, controls access. The unique constraint makes concurrent
+ * `INSERT ... ON CONFLICT DO UPDATE` increments race-free.
  *
- * Keyed on a UTC `usage_date` (a `date`, not a timestamp) so daily reset is a
- * natural consequence of the key changing at UTC midnight — no cron job needed.
+ * Daily metrics use the UTC day; monthly metrics use the month's first day.
  *
  * `user_id` intentionally carries no FK to `users`: the users table lands in a
  * sibling workstream (WS-2) and migration ordering is not guaranteed. It is a

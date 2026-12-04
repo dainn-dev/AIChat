@@ -149,6 +149,7 @@ class ShareReplyViewModelTest {
     fun `backend errors map to share failures`() {
         val cases = listOf(
             ApiError.Unauthorized("x") to ShareFailure.NOT_SIGNED_IN,
+            ApiError.InsufficientBalance("x", 50L, 0L, "reply") to ShareFailure.BALANCE,
             ApiError.QuotaExceeded("x", 20, "reply") to ShareFailure.QUOTA,
             ApiError.Network(IOException("x")) to ShareFailure.NETWORK,
             ApiError.Network(InterruptedIOException("timeout")) to ShareFailure.TIMEOUT,

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { api, type SessionView } from "@/lib/api";
 import { getMe, requireToken } from "@/lib/auth";
-import { TIER_NAMES } from "@/lib/plans";
+import { formatVnd } from "@/lib/plans";
 import { DeleteAccountForm, PasswordForm, PrivacyToggle, ProfileForm, SessionRow } from "./forms";
 
 export const metadata: Metadata = { title: "Account" };
@@ -26,7 +26,7 @@ export default async function AccountPage() {
     <div className="mx-auto max-w-4xl px-5 py-10">
       <h1 className="text-3xl font-semibold tracking-tight">Account</h1>
       <p className="mt-1 text-sm text-muted">
-        {user.email} · {TIER_NAMES[me.tier]} plan · {user.email_verified ? "email verified" : "email not verified"}
+        {user.email} · wallet {formatVnd(me.usage.wallet?.balance_vnd ?? 0)} · {user.email_verified ? "email verified" : "email not verified"}
         {user.google_linked ? " · Google linked" : ""}
       </p>
 
@@ -68,7 +68,7 @@ export default async function AccountPage() {
           )}
         </Section>
 
-        <Section title="Delete account" description="Permanently erase your account and its data.">
+        <Section title="Delete account" description={`Permanently erase your account, its data and the remaining wallet balance of ${formatVnd(me.usage.wallet?.balance_vnd ?? 0)}. Contact support first if a refund is due.`}>
           <DeleteAccountForm email={user.email} hasPassword={user.has_password} />
         </Section>
       </div>

@@ -19,7 +19,12 @@ it('the popup turns auto-translate on (with consent) and off', async () => {
   let s: Settings = { targetLang: 'vi', draftLang: 'en', autoTranslate: false, consent: false };
   const store = { get: async () => s, update: async (p: Partial<Settings>) => void (s = { ...s, ...p }) };
   const llm = {
-    status: async () => ({ signedIn: true, email: 'a@b.c', tier: 'plus' as const, ownKeys: false, usage: null }),
+    status: async () => ({
+      signedIn: true,
+      email: 'a@b.c',
+      tier: 'free' as const,
+      wallet: { currency: 'VND' as const, balance_vnd: 10_000 },
+    }),
     signIn: async () => undefined,
     signOut: async () => undefined,
   };

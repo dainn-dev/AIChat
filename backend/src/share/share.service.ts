@@ -7,11 +7,10 @@ import { ShareAnalyzeResponse } from './dto/share.dto';
 
 /**
  * Share-Menu surface (P3 / DAI-122). A one-round-trip analyze for a screenshot
- * shared from another app: persist the on-device-OCR'd conversation (metered
- * against the screenshot quota; OCR-failure → 422 before any quota is spent),
- * then return the AI analysis tagged `source: share` for analytics/quota
- * attribution. Composes the existing WS-5 ingest + analyze rather than
- * duplicating them — analysis is not separately metered.
+ * shared from another app: persist the on-device-OCR'd conversation (free;
+ * OCR-failure → 422), then return the AI analysis tagged `source: share`.
+ * Composes the existing WS-5 ingest + analyze; the analysis is the one charge
+ * (`chat.analyze`).
  */
 @Injectable()
 export class ShareService {

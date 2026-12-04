@@ -41,7 +41,7 @@ export class User {
 
   /**
    * When a paid plan ends (then the user is back on `free`). Null on a paid
-   * tier = no end date. See migration Billing1719500000000.
+   * tier = no end date. See migration Billing1719900000000.
    */
   @Column({ name: 'tier_expires_at', type: 'timestamptz', nullable: true })
   tierExpiresAt: Date | null;

@@ -37,6 +37,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.aichat.keyboard.app.account.AiChatInfoText
 import com.aichat.keyboard.app.account.AiChatLoading
@@ -186,9 +187,11 @@ private fun ReplySection(reply: ShareReplyViewModel.ReplyState, actions: ShareRe
 
 @Composable
 private fun FailureContent(failure: ShareFailure, actions: ShareReplyActions) {
+    val uriHandler = LocalUriHandler.current
     val message = stringRes(
         when (failure) {
             ShareFailure.NOT_SIGNED_IN -> R.string.aichat__share__error_not_signed_in
+            ShareFailure.BALANCE -> R.string.aichat__share__error_balance
             ShareFailure.QUOTA -> R.string.aichat__share__error_quota
             ShareFailure.NETWORK -> R.string.aichat__share__error_network
             ShareFailure.TIMEOUT -> R.string.aichat__share__error_timeout
@@ -202,12 +205,17 @@ private fun FailureContent(failure: ShareFailure, actions: ShareReplyActions) {
                 ShareFailure.NOT_SIGNED_IN -> Button(onClick = actions::signIn) {
                     Text(stringRes(R.string.aichat__share__sign_in))
                 }
+                ShareFailure.BALANCE -> Button(onClick = { uriHandler.openUri(WALLET_URL) }) {
+                    Text(stringRes(R.string.aichat__wallet__top_up))
+                }
                 ShareFailure.QUOTA -> Unit
                 else -> OutlinedButton(onClick = actions::retry) { Text(stringRes(R.string.aichat__share__retry)) }
             }
         }
     }
 }
+
+private const val WALLET_URL = "https://chippi.dainn.online/billing"
 
 @Composable
 private fun SuggestionCard(text: String, onCopy: () -> Unit) {

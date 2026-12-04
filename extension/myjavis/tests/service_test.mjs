@@ -81,14 +81,14 @@ test('relay: by_ref utterances get their own translation, refs kept apart per co
     shut(c);
 });
 
-test('relay: running translations append; quota and auth closes', async () => {
+test('relay: running translations append; wallet exhaustion and auth closes', async () => {
     const r = recorder();
     let force = [];
     const c = new RelayClient(r.cb, { WebSocketImpl: FakeWs, getToken: async (o) => { force.push(o.force); return 'tok'; } });
     c.connect(mergeSettings());
     await tick(); await tick();
-    FakeWs.last.emit({ type: 'ready', remaining_seconds: 120, translation_mode: 'running' });
-    assert.match(r.errors[0], /2 minutes of live subtitles left/);
+    FakeWs.last.emit({ type: 'ready', remaining_seconds: null, translation_mode: 'running' });
+    assert.deepEqual(r.errors, []);
     FakeWs.last.emit({ type: 'original', ref: 1, text: 'Hel', language: null, speaker: null });
     FakeWs.last.emit({ type: 'original', ref: 2, text: 'lo', language: null, speaker: null });
     FakeWs.last.emit({ type: 'translation', text: 'Xin ' });
@@ -99,11 +99,13 @@ test('relay: running translations append; quota and auth closes', async () => {
     FakeWs.last.end(4001);
     await tick(); await tick();
     assert.deepEqual(force, [false, true]);
-    // Out of minutes: no reconnect, an upgrade message.
-    FakeWs.last.emit({ type: 'error', code: 'QUOTA_EXCEEDED', message: 'x' });
-    FakeWs.last.end(4429);
+    // Wallet exhaustion: no reconnect, one add-funds message even though the server sends an error before closing.
+    FakeWs.last.emit({ type: 'error', code: 'INSUFFICIENT_BALANCE', message: 'x' });
+    assert.equal(r.errors.length, 1);
+    FakeWs.last.end(4402);
     assert.equal(r.status.at(-1), 'error');
-    assert.match(r.errors.at(-1), /live subtitle minutes for this month[^]*billing/);
+    assert.equal(r.errors.length, 1);
+    assert.match(r.errors[0], /wallet balance[^]*Add funds/);
 });
 
 test('relay: close sends stop and waits for done', async () => {
@@ -161,32 +163,30 @@ test('auth: one refresh for concurrent callers; revoked refresh signs out', asyn
     }
 });
 
-test('auth: refuses junk sign-ins; own keys need Max', async () => {
+test('auth: refuses junk sign-ins; a stale own_keys setting is ignored', async () => {
     await assert.rejects(auth.signIn({ access_token: 'x', refresh_token: 'y' }));
     await assert.rejects(auth.signIn({ access_token: 'a'.repeat(40), refresh_token: 'b'.repeat(40) }));
-    await auth.signIn({ access_token: token(900, 'pro'), refresh_token: 'r'.repeat(30) });
+    await auth.signIn({ access_token: token(900, 'free'), refresh_token: 'r'.repeat(30) });
     store.settings = { own_keys: true };
-    assert.deepEqual(await auth.account(), { signedIn: true, email: 'an@example.com', tier: 'pro', ownKeys: false });
-    await auth.signIn({ access_token: token(900, 'max'), refresh_token: 'r'.repeat(30) });
-    assert.equal((await auth.account()).ownKeys, true);
+    assert.deepEqual(await auth.account(), { signedIn: true, email: 'an@example.com', tier: 'free' });
     delete store.settings;
 });
 
 // ── Service calls ───────────────────────────────────────────
 
-test('api: bearer token, one retry with a refreshed token on 401, friendly errors', async () => {
+test('api: bearer token, one retry with a refreshed token on 401, wallet errors', async () => {
     const seen = [];
     useLocalAuth({ accessToken: async ({ force }) => (force ? 'fresh' : 'stale'), account: async () => ({}) });
     const real = globalThis.fetch;
     globalThis.fetch = async (url, o) => {
         seen.push(o.headers.Authorization);
         if (o.headers.Authorization === 'Bearer stale') return new Response('{}', { status: 401 });
-        return Response.json({ error: { code: 'QUOTA_EXCEEDED', message: 'x', details: { metric: 'assist', scope: 'daily' } } }, { status: 429 });
+        return Response.json({ error: { code: 'INSUFFICIENT_BALANCE', message: 'x', details: { metric: 'assist', required_vnd: 50 } } }, { status: 402 });
     };
     try {
         await assert.rejects(api('/v1/live/summary', {}), (err) => {
-            assert.equal(err.code, 'QUOTA_EXCEEDED');
-            assert.match(err.message, /your assists for today/);
+            assert.equal(err.code, 'INSUFFICIENT_BALANCE');
+            assert.match(err.message, /wallet balance[^]*50₫[^]*Add funds/);
             return true;
         });
         assert.deepEqual(seen, ['Bearer stale', 'Bearer fresh']);
@@ -221,7 +221,7 @@ test('copilot body fits the server limits and picks languages', () => {
     assert.equal('draft' in body, false);
 });
 
-test('summary and screen reading go to the service unless own keys', async () => {
+test('summary and screen reading always go to the service', async () => {
     useLocalAuth({ accessToken: async () => 't', account: async () => ({}) });
     const real = globalThis.fetch;
     const calls = [];
@@ -230,7 +230,7 @@ test('summary and screen reading go to the service unless own keys', async () =>
         return Response.json({ text: ' Key points ' });
     };
     try {
-        const s = { ...mergeSettings(), mode: 'service' };
+        const s = mergeSettings();
         assert.equal(await summarize([{ source: 'tab', original: 'hi' }], { tab: 'Others', mic: 'Me' }, s), 'Key points');
         assert.equal(await readScreen('data:image/jpeg;base64,AA==', s), 'Key points');
         assert.deepEqual(calls, [
@@ -243,7 +243,8 @@ test('summary and screen reading go to the service unless own keys', async () =>
     }
 });
 
-test('friendly messages name the plan to upgrade to', () => {
-    assert.match(friendlyMessage('UPGRADE_REQUIRED', '', { required_tier: 'plus' }), /Plus plan/);
+test('friendly messages direct wallet and legacy billing errors to add funds', () => {
+    assert.match(friendlyMessage('INSUFFICIENT_BALANCE', '', { metric: 'vision', required_vnd: 500 }), /screen read[^]*500₫[^]*billing/);
+    assert.match(friendlyMessage('UPGRADE_REQUIRED', '', { required_tier: 'plus' }), /wallet[^]*billing/);
     assert.match(friendlyMessage('NOT_SIGNED_IN'), /Sign in/);
 });

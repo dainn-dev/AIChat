@@ -1,13 +1,10 @@
 import type { ChatMessage } from '../adapters/types';
 import { AppError } from './errors';
-import {
-  draftPrompt, extractResult, LANG_NAMES, parseReplies, replyPrompt, tonePrompt, translatePrompt,
-  type DraftAction, type Lang, type Tone,
-} from './prompts';
+import { LANG_NAMES, type DraftAction, type Lang, type Tone } from './prompts';
 
 export { TONES, type DraftAction, type Lang, type Tone } from './prompts';
 
-/** The service's limit (backend /v1/ext/*); kept for own keys too. */
+/** The service's limit (backend /v1/ext/*). */
 export const TEXT_MAX = 8000;
 
 export const LANGS: Record<Lang, string> = {
@@ -38,14 +35,14 @@ export type ContentRequest =
   | { type: 'ai.translate'; text: string; lang: Lang }
   | { type: 'ai.reply'; conversation: ChatMessage[]; tone: Tone }
   | { type: 'ai.tone'; text: string; tone: Tone }
-  /** `auto`: sent by auto-translate, not by a click (a paid-plan feature). */
+  /** `auto`: sent by auto-translate, not by a click. */
   | { type: 'ai.draft'; text: string; action: DraftAction; lang: Lang; auto?: boolean };
 
 export interface AiResult { texts: string[] }
 
 export type Turn = { sender: 'me' | 'them'; content: string };
 
-/** The chat tools, through the Chippi service or the user's own LLM. Inputs are already checked. */
+/** The chat tools, through the Chippi service. Inputs are already checked. */
 export interface AiTools {
   translate(text: string, lang: Lang): Promise<string[]>;
   tone(text: string, tone: Tone): Promise<string[]>;
@@ -53,43 +50,21 @@ export interface AiTools {
   reply(conversation: Turn[], tone: Tone): Promise<string[]>;
 }
 
-/** Sends one prompt to the user's own LLM (Max plan); returns its text. */
-export type Complete = (prompt: string, maxTokens: number) => Promise<string>;
-
 /** Posts to the Chippi service; resolves with its JSON answer. */
 export type Post = (path: string, body: unknown) => Promise<{ texts: string[] }>;
 
-/** The chat tools through the service: it builds the prompts and meters the plan. */
+/** The chat tools through Chippi: prompts are server-side and usage charges the wallet. */
 export function serviceTools(post: Post): AiTools {
   const texts = async (path: string, body: unknown) => (await post(path, body)).texts;
   return {
     translate: (text, lang) => texts('/v1/ext/translate', { text, lang, auto: false }),
     tone: (text, tone) => texts('/v1/ext/tone', { text, tone }),
-    // Auto-translate goes to /translate, where the plan check for it lives.
+    // Auto-translate uses the same server-side translation pipeline.
     draft: (text, action, lang, auto) =>
       auto && action === 'translate'
         ? texts('/v1/ext/translate', { text, lang, auto: true })
         : texts('/v1/ext/draft', { text, action, lang }),
     reply: (conversation, tone) => texts('/v1/ext/reply', { conversation, tone }),
-  };
-}
-
-/** The chat tools on the user's own LLM: prompts are built here. */
-export function localTools(complete: Complete): AiTools {
-  const one = async (prompt: string, text: string) => {
-    const out = extractResult(await complete(prompt, tokensFor(text)));
-    if (out === null) throw new AppError('LLM_ERROR', REASONING_ONLY);
-    return [out || text];
-  };
-  return {
-    translate: (text, lang) => one(translatePrompt(text, lang), text),
-    tone: (text, tone) => one(tonePrompt(text, tone), text),
-    draft: (text, action, lang) => one(draftPrompt(text, action, lang), text),
-    reply: async (conversation, tone) => {
-      const texts = parseReplies(await complete(replyPrompt(conversation, tone), 1200));
-      if (!texts.length) throw new AppError('LLM_ERROR', REASONING_ONLY);
-      return texts;
-    },
   };
 }
 
@@ -120,9 +95,6 @@ const ACTIONS = new Set<string>(['improve', 'shorten', 'expand', 'proofread', 't
 const MESSAGE_MAX = 4000;
 const CONTEXT_MAX = 20;
 
-// Room for models that think before answering, so the result is not cut off.
-const tokensFor = (text: string) => Math.min(4000, 800 + Math.ceil(text.length * 2));
-const REASONING_ONLY = 'The model sent its reasoning instead of a result. Try again, or choose a model without reasoning in Settings.';
 
 /** Every field is re-checked: requests come from scripts inside chat pages. */
 export async function handleContentRequest(

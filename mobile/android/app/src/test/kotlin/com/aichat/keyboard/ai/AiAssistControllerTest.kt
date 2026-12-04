@@ -137,6 +137,7 @@ class AiAssistControllerTest {
     fun `backend errors map to user facing failures`() = runTest {
         val cases = listOf(
             ApiError.Unauthorized("x") to AiFailure.NOT_SIGNED_IN,
+            ApiError.InsufficientBalance("x", 50L, 0L, "reply") to AiFailure.BALANCE,
             ApiError.QuotaExceeded("x", 20, "rewrite") to AiFailure.QUOTA,
             ApiError.Network(IOException("offline")) to AiFailure.NETWORK,
             // A slow model is not a dead network: the phone is online, the AI just took too long.

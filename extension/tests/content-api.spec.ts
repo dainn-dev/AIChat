@@ -1,34 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleContentRequest, isChatSender, localTools, serviceTools, type Settings } from '../core/content-api';
+import { handleContentRequest, isChatSender, serviceTools, type Settings } from '../core/content-api';
 
-const setup = (consent = true, reply = 'xin chào') => {
-  const complete = vi.fn(async (_prompt: string, _maxTokens: number) => reply);
-  const tools = localTools(complete);
+const setup = (consent = true, texts = ['xin chào']) => {
+  const post = vi.fn(async (_path: string, _body: unknown) => ({ texts }));
+  const tools = serviceTools(post);
   const settings = {
     get: async (): Promise<Settings> => ({ targetLang: 'vi', draftLang: 'en', autoTranslate: false, consent }),
     update: vi.fn(async () => undefined),
   };
-  return { complete, tools, settings };
+  return { post, tools, settings };
 };
 
 it('sends nothing before consent', async () => {
-  const { complete, tools, settings } = setup(false);
+  const { post, tools, settings } = setup(false);
   await expect(
     handleContentRequest(tools, settings, { type: 'ai.translate', text: 'a', lang: 'vi' }),
   ).rejects.toMatchObject({ code: 'CONSENT_REQUIRED' });
-  expect(complete).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
 });
 
-it('translates into the requested language and strips quotes', async () => {
-  const { complete, tools, settings } = setup(true, '"xin chào"');
+it('translates through the service and returns its answer', async () => {
+  const { post, tools, settings } = setup(true, ['xin chào']);
   expect(
     await handleContentRequest(tools, settings, { type: 'ai.translate', text: 'hello', lang: 'vi' }),
   ).toEqual({ texts: ['xin chào'] });
-  expect(complete.mock.calls[0]![0]).toMatch(/into Vietnamese/);
+  expect(post).toHaveBeenCalledWith('/v1/ext/translate', { text: 'hello', lang: 'vi', auto: false });
 });
 
-it('builds the reply prompt only from valid messages and parses the list', async () => {
-  const { complete, tools, settings } = setup(true, 'Sure:\n```json\n["A", "B", "C", "D"]\n```');
+it('sends only valid messages, capped, for reply suggestions', async () => {
+  const { post, tools, settings } = setup(true, ['A', 'B', 'C']);
   const result = await handleContentRequest(tools, settings, {
     type: 'ai.reply', tone: 'Friendly',
     conversation: [
@@ -38,18 +38,10 @@ it('builds the reply prompt only from valid messages and parses the list', async
     ],
   } as never);
   expect(result).toEqual({ texts: ['A', 'B', 'C'] });
-  const prompt = complete.mock.calls[0]![0] as string;
-  expect(prompt).toContain('Them: hi\nMe: yo');
-  expect(prompt).not.toContain('system');
-});
-
-it('falls back to a plain list of replies', async () => {
-  const { complete, tools, settings } = setup(true, '1. Ok\n2. "Later"\n- Fine');
-  expect(
-    await handleContentRequest(tools, settings, {
-      type: 'ai.reply', tone: 'Casual', conversation: [{ sender: 'them', content: 'hi' }],
-    }),
-  ).toEqual({ texts: ['Ok', 'Later', 'Fine'] });
+  expect(post).toHaveBeenCalledWith('/v1/ext/reply', {
+    conversation: [{ sender: 'them', content: 'hi' }, { sender: 'me', content: 'yo' }],
+    tone: 'Friendly',
+  });
 });
 
 it.each([
@@ -58,14 +50,14 @@ it.each([
   [{ type: 'ai.tone', text: 'a', tone: 'Evil' }, 'BAD_REQUEST'],
   [{ type: 'ai.draft', text: 'a', action: 'hack', lang: 'vi' }, 'BAD_REQUEST'],
   [{ type: 'ai.reply', tone: 'Friendly', conversation: [] }, 'BAD_REQUEST'],
-])('rejects %j without calling the LLM', async (request, code) => {
-  const { complete, tools, settings } = setup();
+])('rejects %j without calling the service', async (request, code) => {
+  const { post, tools, settings } = setup();
   await expect(handleContentRequest(tools, settings, request as never)).rejects.toMatchObject({ code });
-  expect(complete).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('accepts only known draft languages', async () => {
-  const { complete, tools, settings } = setup();
+  const { tools, settings } = setup();
   await handleContentRequest(tools, settings, { type: 'settings.setDraftLang', lang: 'ja' });
   expect(settings.update).toHaveBeenCalledWith({ draftLang: 'ja' });
   await expect(
@@ -88,16 +80,16 @@ it('auto-translate needs consent to turn on, not to turn off', async () => {
     const s = { targetLang: 'vi', draftLang: 'en', autoTranslate: true, consent } as Settings;
     return { get: async () => s, update: vi.fn(async () => undefined) };
   };
-  const complete = localTools(vi.fn());
+  const tools = serviceTools(vi.fn());
   const no = store(false);
-  await expect(handleContentRequest(complete, no, { type: 'settings.setAutoTranslate', on: true }))
+  await expect(handleContentRequest(tools, no, { type: 'settings.setAutoTranslate', on: true }))
     .rejects.toMatchObject({ code: 'CONSENT_REQUIRED' });
-  await handleContentRequest(complete, no, { type: 'settings.setAutoTranslate', on: false });
+  await handleContentRequest(tools, no, { type: 'settings.setAutoTranslate', on: false });
   expect(no.update).toHaveBeenCalledWith({ autoTranslate: false });
   const yes = store(true);
-  await handleContentRequest(complete, yes, { type: 'settings.setAutoTranslate', on: true });
+  await handleContentRequest(tools, yes, { type: 'settings.setAutoTranslate', on: true });
   expect(yes.update).toHaveBeenCalledWith({ autoTranslate: true });
-  await expect(handleContentRequest(complete, yes, { type: 'settings.setAutoTranslate', on: 'yes' as never }))
+  await expect(handleContentRequest(tools, yes, { type: 'settings.setAutoTranslate', on: 'yes' as never }))
     .rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
@@ -119,7 +111,7 @@ describe('serviceTools', () => {
     ]);
   });
 
-  it('sends auto-translate as auto, where the plan check lives', async () => {
+  it('sends auto-translate as auto without a plan gate', async () => {
     const p = post();
     const { tools, settings } = setup();
     await handleContentRequest(serviceTools(p), settings, {

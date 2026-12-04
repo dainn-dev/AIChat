@@ -1,8 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /** Cross-instance fixed-window counters for sensitive HTTP endpoints. */
-export class RequestRateLimits1719600000000 implements MigrationInterface {
-  name = 'RequestRateLimits1719600000000';
+export class RequestRateLimits1720000000000 implements MigrationInterface {
+  name = 'RequestRateLimits1720000000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

@@ -5,7 +5,6 @@
 
 import { API_URL } from './config.js';
 import { BackendError } from './backend.js';
-import { loadSettings } from './settings.js';
 
 const KEY = 'chippi_auth';
 /** Refresh this long before the access token expires. */
@@ -81,10 +80,7 @@ export async function accessToken({ force = false } = {}) {
     return refreshing;
 }
 
-/**
- * Who is signed in, from the (refreshed) access token: its tier follows the
- * plan. `ownKeys`: the user chose their own keys and has the Max plan.
- */
+/** Who is signed in, from the refreshed token. */
 export async function account() {
     let token = null;
     try {
@@ -94,13 +90,10 @@ export async function account() {
         token = (await load())?.access_token ?? null;
     }
     const claims = token ? claimsOf(token) : null;
-    const tier = claims?.tier ?? null;
-    const settings = await loadSettings();
     return {
         signedIn: Boolean(claims),
         email: claims?.email ?? null,
-        tier,
-        ownKeys: Boolean(settings.own_keys) && tier === 'max',
+        tier: claims?.tier ?? null,
     };
 }
 

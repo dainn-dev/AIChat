@@ -1,15 +1,15 @@
 import { BadGatewayException, BadRequestException } from '@nestjs/common';
 import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiRequestType, AiSource } from '../ai/enums/source.enum';
-import { UpgradeRequiredException } from '../common/plans';
 import { Tier } from '../common/tiers';
 import { UsageMetric } from '../usage/usage.constants';
+import { Sku } from '../wallet/price-book';
 import { UsageService } from '../usage/usage.service';
 import { ExtensionService } from './extension.service';
 
 describe('ExtensionService', () => {
   let completeText: jest.Mock;
-  let runWithQuota: jest.Mock;
+  let runWithCharge: jest.Mock;
   let service: ExtensionService;
   const usageSummary = { replies_used: 0 };
   const user = (tier: Tier) => ({ sub: 'u1', tier }) as never;
@@ -17,19 +17,19 @@ describe('ExtensionService', () => {
   beforeEach(() => {
     completeText = jest.fn();
     // Runs the work like the real one; refunds are covered by UsageService specs.
-    runWithQuota = jest.fn((_u, _t, _m, work: () => Promise<unknown>) =>
+    runWithCharge = jest.fn((_u, _t, _m, work: () => Promise<unknown>) =>
       work(),
     );
     service = new ExtensionService(
       { completeText } as unknown as AiPipelineService,
       {
-        runWithQuota,
+        runWithCharge,
         getUsageSummary: jest.fn().mockResolvedValue(usageSummary),
       } as unknown as UsageService,
     );
   });
 
-  it('translates with the plan model, meters assist and returns only the answer', async () => {
+  it('translates, charges assist and returns only the answer', async () => {
     completeText.mockResolvedValue(
       "Here's a thinking process:\n1.  **Analyze:**\n<result>Xin chào</result>",
     );
@@ -40,10 +40,16 @@ describe('ExtensionService', () => {
     });
 
     expect(res).toEqual({ texts: ['Xin chào'], usage: usageSummary });
-    expect(runWithQuota).toHaveBeenCalledWith(
+    // 'Hello' (5 characters) → 20₫ + 1 started hundred × 7₫.
+    expect(runWithCharge).toHaveBeenCalledWith(
       'u1',
       Tier.Plus,
-      UsageMetric.Assist,
+      {
+        sku: Sku.TranslateMessage,
+        metric: UsageMetric.Assist,
+        units: 1,
+        vnd: 27,
+      },
       expect.any(Function),
     );
     const [prompt, type, ctx, { maxOutputTokens: maxTokens }] =
@@ -58,23 +64,16 @@ describe('ExtensionService', () => {
     expect(maxTokens).toBeGreaterThanOrEqual(800);
   });
 
-  it('refuses auto-translate on Free before spending anything', async () => {
+  it('allows wallet-funded auto-translate regardless of legacy tier', async () => {
+    completeText.mockResolvedValue('<result>Xin chào</result>');
     await expect(
       service.translate(user(Tier.Free), {
         text: 'Hello',
         lang: 'vi',
         auto: true,
       }),
-    ).rejects.toBeInstanceOf(UpgradeRequiredException);
-    expect(runWithQuota).not.toHaveBeenCalled();
-    await expect(
-      service.translate(user(Tier.Plus), {
-        text: 'Hello',
-        lang: 'vi',
-        auto: true,
-      }),
-    ).rejects.toBeDefined();
-    expect(runWithQuota).toHaveBeenCalledTimes(1);
+    ).resolves.toMatchObject({ texts: ['Xin chào'] });
+    expect(runWithCharge).toHaveBeenCalledTimes(1);
   });
 
   it('fails with AI_BAD_OUTPUT (so the quota is refunded) when only reasoning comes back', async () => {

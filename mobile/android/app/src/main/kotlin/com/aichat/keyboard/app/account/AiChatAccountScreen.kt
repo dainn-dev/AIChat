@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -53,12 +54,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aichat.keyboard.core.network.AiChat
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.model.MeResponse
-import com.aichat.keyboard.core.network.model.Tier
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
 import dev.patrickgold.jetpref.datastore.ui.Preference
 import org.florisboard.lib.compose.stringRes
+import java.text.NumberFormat
 
 /**
  * One route for the whole account flow: the sign-in / sign-up form while signed out, the account details while
@@ -384,39 +385,39 @@ private fun AccountDetails(viewModel: AccountViewModel) {
 @Composable
 private fun AccountSummary(me: MeResponse) {
     val usage = me.usage
+    val uriHandler = LocalUriHandler.current
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         LabeledValue(stringRes(R.string.aichat__account__email), me.user.email)
         LabeledValue(
-            stringRes(R.string.aichat__account__tier),
-            stringRes(if (me.tier == Tier.PRO) R.string.aichat__account__tier_pro else R.string.aichat__account__tier_free),
+            stringRes(R.string.aichat__wallet__balance),
+            stringRes(
+                R.string.aichat__wallet__amount_vnd,
+                "amount" to NumberFormat.getIntegerInstance().format(usage.wallet.balanceVnd),
+            ),
         )
+        OutlinedButton(
+            onClick = { uriHandler.openUri(WALLET_URL) },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            Text(stringRes(R.string.aichat__wallet__top_up))
+        }
         Spacer(modifier = Modifier.padding(top = 4.dp))
         Text(stringRes(R.string.aichat__account__usage_title), style = MaterialTheme.typography.titleSmall)
         Text(
-            if (usage.repliesLimit != null) {
-                stringRes(R.string.aichat__account__usage_replies, "used" to usage.repliesUsed, "limit" to usage.repliesLimit)
-            } else {
-                stringRes(R.string.aichat__account__usage_replies_unlimited, "used" to usage.repliesUsed)
-            },
+            stringRes(R.string.aichat__account__usage_replies_history, "used" to usage.repliesUsed),
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            if (usage.screenshotsLimit != null) {
-                stringRes(
-                    R.string.aichat__account__usage_screenshots,
-                    "used" to usage.screenshotsUsed,
-                    "limit" to usage.screenshotsLimit,
-                )
-            } else {
-                stringRes(R.string.aichat__account__usage_screenshots_unlimited, "used" to usage.screenshotsUsed)
-            },
+            stringRes(R.string.aichat__account__usage_screenshots_history, "used" to usage.screenshotsUsed),
             style = MaterialTheme.typography.bodyMedium,
         )
     }
 }
+
+private const val WALLET_URL = "https://chippi.dainn.online/billing"
 
 @Composable
 private fun LabeledValue(label: String, value: String) {

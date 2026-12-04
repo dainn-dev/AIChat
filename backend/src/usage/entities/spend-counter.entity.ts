@@ -8,8 +8,8 @@ import {
 } from 'typeorm';
 
 /**
- * Per-user, per-day accumulated LLM spend in micro-USD (1e-6 USD). Backs the
- * spend cap that bounds abuse on the Pro "unlimited" plan (DAI-124 §5.10).
+ * Per-user, per-day accumulated provider spend in micro-USD (1e-6 USD).
+ * Retained for internal cost analytics; it never debits the customer wallet.
  *
  * Stored as `bigint` micro-USD so token costs (fractions of a cent) accumulate
  * without floating-point drift. TypeORM maps `bigint` to a JS string on read;

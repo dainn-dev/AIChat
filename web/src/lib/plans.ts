@@ -1,85 +1,79 @@
-import type { BillingPeriod, Metric, PlanPrice, Tier } from "./api";
+import type { Metric, Sku, Tier, WalletPrice } from "./api";
 
-/**
- * What each plan includes, as the backend enforces it (backend
- * `src/common/plans.ts` and the plan defaults in `configuration.ts`).
- * The live limits come from `GET /me`, the prices from
- * `GET /v1/billing/plans`; this table is the copy around them.
- */
-export interface Plan {
-  tier: Tier;
-  name: string;
-  tagline: string;
-  features: string[];
-  highlight?: boolean;
+/** Legacy tier labels remain visible only for old account records. */
+export const TIER_NAMES: Record<Tier, string> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  max: "Max",
+};
+
+export const METRIC_DETAILS: Record<Metric, { label: string; unit: string }> = {
+  reply: { label: "Keyboard reply", unit: "reply" },
+  screenshot: { label: "Screenshot analysis", unit: "image" },
+  assist: { label: "Translate, rewrite, reply or summary", unit: "assist" },
+  copilot: { label: "Meeting copilot", unit: "request" },
+  vision: { label: "Screen reading", unit: "image" },
+  stt_seconds: { label: "Live speech recognition", unit: "second" },
+  tts_chars: { label: "Text to speech", unit: "character" },
+};
+
+export type PriceGroup = "translate" | "writing" | "replies" | "meetings";
+
+export const PRICE_GROUPS: { id: PriceGroup; title: string; note?: string }[] = [
+  { id: "translate", title: "Translate messages" },
+  { id: "writing", title: "Write and edit" },
+  { id: "replies", title: "Replies, assistant and screenshots", note: "Uploading a screenshot is free; only its AI analysis is charged." },
+  { id: "meetings", title: "Meetings", note: "Tab audio and your microphone are separate speech streams, each charged per second." },
+];
+
+/** What each priced operation is, in words a customer understands. */
+export const SKU_DETAILS: Record<Sku, { label: string; group: PriceGroup; hidden?: boolean }> = {
+  "translate.message": { label: "Translate a message (click, auto-translate or keyboard)", group: "translate" },
+  "write.edit": { label: "Improve, shorten, proofread or change tone", group: "writing" },
+  "write.expand": { label: "Expand a draft", group: "writing" },
+  "write.compose": { label: "Write with AI (keyboard)", group: "writing" },
+  "reply.suggest": { label: "Reply suggestions", group: "replies" },
+  "assistant.chat": { label: "Ask AI (keyboard)", group: "replies" },
+  "text.summarize": { label: "Summarize a long message", group: "replies" },
+  "chat.analyze": { label: "Analyze a chat screenshot", group: "replies" },
+  "speech.translate": { label: "Live subtitles with translation", group: "meetings" },
+  "speech.transcribe": { label: "Live subtitles without translation", group: "meetings", hidden: true },
+  "live.subtitle_line": { label: "Subtitle line translated separately", group: "meetings", hidden: true },
+  "live.summary": { label: "Meeting summary", group: "meetings" },
+  "live.suggest": { label: "Answer suggestions in a meeting", group: "meetings" },
+  "live.hints": { label: "Early hints while others speak (free when there is nothing to say)", group: "meetings" },
+  "live.review": { label: "Meeting minutes or interview review", group: "meetings" },
+  "live.vision": { label: "Read the screen", group: "meetings" },
+};
+
+const chars = (n: number) => `${n.toLocaleString("vi-VN")} characters`;
+
+/** "20₫ + 7₫ per 100 characters", "150₫ per use", "3₫ per second (180₫ per minute)". */
+export function describePrice(rule: WalletPrice): string {
+  if (rule.unit === "second") {
+    return `${formatVnd(rule.base_vnd)} per second (${formatVnd(rule.base_vnd * 60)} per minute)`;
+  }
+  if (rule.per_block_vnd > 0) {
+    return `${formatVnd(rule.base_vnd)} + ${formatVnd(rule.per_block_vnd)} per ${chars(rule.block_chars)}`;
+  }
+  return `${formatVnd(rule.base_vnd)} per use`;
 }
 
-export const PLANS: Plan[] = [
-  {
-    tier: "free",
-    name: "Free",
-    tagline: "Try Chippi in your chats",
-    features: [
-      "30 translations, rewrites and replies a day",
-      "30 minutes of live subtitles a month",
-      "Session summaries",
-    ],
-  },
-  {
-    tier: "plus",
-    name: "Plus",
-    tagline: "For everyday chats and meetings",
-    features: [
-      "500 assists a day",
-      "Auto-translate as you type",
-      "Meeting copilot: suggestions, hints, minutes",
-      "Screen reading: 20 a day",
-      "10 hours of live subtitles a month",
-    ],
-    highlight: true,
-  },
-  {
-    tier: "pro",
-    name: "Pro",
-    tagline: "For heavy, multilingual work",
-    features: [
-      "Unlimited assists and copilot (fair use)",
-      "Our best models",
-      "Screen reading: 200 a day",
-      "40 hours of live subtitles a month",
-      "Voice translation in calls",
-    ],
-  },
-  {
-    tier: "max",
-    name: "Max",
-    tagline: "Pro, with your own keys and room to spare",
-    features: [
-      "Everything in Pro",
-      "Use your own AI and speech API keys",
-      "Screen reading: 500 a day",
-      "100 hours of live subtitles a month",
-    ],
-  },
-];
-
-export const TIER_NAMES: Record<Tier, string> = { free: "Free", plus: "Plus", pro: "Pro", max: "Max" };
-
-/** Meters shown on the dashboard, in order. */
+/** Usage history shown on the dashboard. */
 export const METERS: { metric: Metric; label: string; unit: "count" | "minutes" }[] = [
   { metric: "assist", label: "Assists (translate, rewrite, reply)", unit: "count" },
-  { metric: "copilot", label: "Copilot", unit: "count" },
+  { metric: "copilot", label: "Meeting copilot", unit: "count" },
   { metric: "vision", label: "Screen reading", unit: "count" },
-  { metric: "stt_seconds", label: "Live subtitles", unit: "minutes" },
+  { metric: "stt_seconds", label: "Live speech recognition", unit: "minutes" },
 ];
 
-export const formatVnd = (n: number) => `${n.toLocaleString("vi-VN")}₫`;
-
-export const PERIOD_NAMES: Record<BillingPeriod, string> = { month: "1 month", year: "12 months" };
-
-/** The price of a plan for a period, from the backend's list. */
-export const priceOf = (prices: PlanPrice[] | null | undefined, tier: Tier, period: BillingPeriod) =>
-  prices?.find((p) => p.tier === tier && p.period === period) ?? null;
+export const formatVnd = (value: number) => `${value.toLocaleString("vi-VN")}₫`;
 
 export const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });

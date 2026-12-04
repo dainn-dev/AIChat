@@ -1,7 +1,7 @@
 import { QueryRunner } from 'typeorm';
-import { Billing1719500000000 } from './1719500000000-Billing';
+import { Billing1719900000000 } from './1719900000000-Billing';
 
-describe('Billing1719500000000', () => {
+describe('Billing1719900000000', () => {
   const record = async (direction: 'up' | 'down'): Promise<string> => {
     const queries: string[] = [];
     const queryRunner = {
@@ -10,7 +10,7 @@ describe('Billing1719500000000', () => {
         return Promise.resolve();
       }),
     } as unknown as QueryRunner;
-    await new Billing1719500000000()[direction](queryRunner);
+    await new Billing1719900000000()[direction](queryRunner);
     return queries.join('\n');
   };
 

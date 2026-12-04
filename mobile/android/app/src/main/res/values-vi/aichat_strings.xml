@@ -56,10 +56,16 @@
 
     <!-- Account screen -->
     <string name="aichat__account__email">Email</string>
+    <!-- Giữ chuỗi gói cũ để tương thích với ảnh chụp/kiểm thử cũ. -->
     <string name="aichat__account__tier">Gói</string>
     <string name="aichat__account__tier_free">Miễn phí</string>
     <string name="aichat__account__tier_pro">Pro</string>
-    <string name="aichat__account__usage_title">Đã dùng hôm nay</string>
+    <string name="aichat__wallet__balance">Số dư ví</string>
+    <string name="aichat__wallet__amount_vnd">{amount} ₫</string>
+    <string name="aichat__wallet__top_up">Nạp tiền</string>
+    <string name="aichat__account__usage_title">Hoạt động hôm nay</string>
+    <string name="aichat__account__usage_replies_history">Trả lời AI: {used}</string>
+    <string name="aichat__account__usage_screenshots_history">Ảnh chụp màn hình: {used}</string>
     <string name="aichat__account__usage_replies">Trả lời AI: {used} / {limit}</string>
     <string name="aichat__account__usage_replies_unlimited">Trả lời AI: {used} (không giới hạn)</string>
     <string name="aichat__account__usage_screenshots">Ảnh chụp màn hình: {used} / {limit}</string>
@@ -118,6 +124,7 @@
     <string name="aichat__action__retry">Thử lại</string>
     <string name="aichat__error__network">Không kết nối được máy chủ AIChat. Hãy kiểm tra kết nối mạng và thử lại.</string>
     <string name="aichat__error__unauthorized">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</string>
+    <string name="aichat__error__balance">Số dư ví không đủ. Hãy nạp tiền để tiếp tục.</string>
     <string name="aichat__error__quota">Bạn đã dùng hết lượt hôm nay.</string>
     <string name="aichat__error__quota_with_limit">Bạn đã dùng hết {limit} lượt trả lời AI hôm nay.</string>
     <string name="aichat__error__upstream">Dịch vụ AI đang bận. Vui lòng thử lại sau giây lát.</string>
@@ -215,6 +222,7 @@
     <string name="aichat__ai__error_empty">Hãy nhập nội dung trước</string>
     <string name="aichat__ai__error_too_long">Nội dung quá dài (tối đa 2000 ký tự)</string>
     <string name="aichat__ai__error_not_signed_in">Đăng nhập AIChat để dùng AI</string>
+    <string name="aichat__ai__error_balance">Số dư ví không đủ. Hãy nạp tiền để tiếp tục</string>
     <string name="aichat__ai__error_quota">Đã hết lượt AI hôm nay</string>
     <string name="aichat__ai__error_network">Không có kết nối mạng</string>
     <string name="aichat__ai__error_timeout">AI phản hồi quá lâu, hãy thử lại</string>
@@ -251,6 +259,7 @@
     <string name="aichat__share__copied">Đã sao chép</string>
     <string name="aichat__share__error_not_signed_in">Đăng nhập AIChat để nhận gợi ý trả lời.</string>
     <string name="aichat__share__sign_in">Đăng nhập</string>
+    <string name="aichat__share__error_balance">Số dư ví không đủ. Hãy nạp tiền để tiếp tục.</string>
     <string name="aichat__share__error_quota">Đã hết lượt AI hôm nay. Hãy thử lại vào ngày mai.</string>
     <string name="aichat__share__error_network">Không có kết nối mạng.</string>
     <string name="aichat__share__error_timeout">AI phản hồi quá lâu. Hãy thử lại.</string>

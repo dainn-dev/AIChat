@@ -21,8 +21,8 @@ const list = (values: readonly string[]) =>
  * Down: Google-only accounts get an unusable password hash (`!`) so the
  * column can be `NOT NULL` again; they can still reset their password.
  */
-export class AccountAuth1719400000000 implements MigrationInterface {
-  name = 'AccountAuth1719400000000';
+export class AccountAuth1719700000000 implements MigrationInterface {
+  name = 'AccountAuth1719700000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(

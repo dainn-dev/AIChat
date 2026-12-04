@@ -6,8 +6,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * audit rows can persist them. `ADD VALUE IF NOT EXISTS` is idempotent and is
  * not used within this migration, so it is transaction-safe on PG 12+.
  */
-export class AiRequestTypeWriting1719200000000 implements MigrationInterface {
-  name = 'AiRequestTypeWriting1719200000000';
+export class AiRequestTypeWriting1719500000000 implements MigrationInterface {
+  name = 'AiRequestTypeWriting1719500000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     for (const value of ['proofread', 'summarize', 'compose', 'chat']) {

@@ -1,133 +1,144 @@
 import { Tier } from '../common/tiers';
-import { QuotaExceededException } from '../usage/exceptions/quota-exceeded.exception';
+import { InsufficientBalanceException } from '../wallet/exceptions/insufficient-balance.exception';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { Charge } from '../wallet/price-book';
 import { SttMeter } from './stt-meter';
 import { BYTES_PER_SECOND } from './upstream/stt-upstream';
 
-/** An in-memory monthly counter with the reserve → release contract. */
-function fakeUsage(limit: number | null, used = 0) {
+// speech.translate is priced at 3 VND per second (src/wallet/price-book.ts).
+
+/** In-memory wallet implementing the reserve → release contract. */
+function fakeUsage(balanceVnd: number) {
   const state = {
-    used,
+    balanceVnd,
+    reservedSeconds: 0,
     released: [] as { at: Date; amount: number }[],
     spend: 0,
   };
   const usage = {
-    reserve: jest.fn(
-      async (
-        _u: string,
-        _t: Tier,
-        metric: UsageMetric,
-        _at: Date,
-        amount: number,
-      ) => {
-        if (limit !== null && state.used + amount > limit)
-          throw new QuotaExceededException(metric, limit);
-        state.used += amount;
-      },
-    ),
-    release: jest.fn(
-      async (_u: string, _m: UsageMetric, at: Date, amount: number) => {
-        state.used -= amount;
-        state.released.push({ at, amount });
-      },
-    ),
+    reserve: jest.fn(async (_user: string, _tier: Tier, charge: Charge) => {
+      if (state.balanceVnd < charge.vnd) {
+        throw new InsufficientBalanceException({
+          metric: charge.metric,
+          units: charge.units,
+          requiredVnd: charge.vnd,
+          balanceVnd: state.balanceVnd,
+        });
+      }
+      state.balanceVnd -= charge.vnd;
+      state.reservedSeconds += charge.units;
+    }),
+    release: jest.fn(async (_user: string, charge: Charge, at: Date) => {
+      state.balanceVnd += charge.vnd;
+      state.reservedSeconds -= charge.units;
+      state.released.push({ at, amount: charge.units });
+    }),
     getUsageSummary: jest.fn(async () => ({
+      wallet: { currency: 'VND' as const, balance_vnd: state.balanceVnd },
       metrics: {
-        [UsageMetric.SttSeconds]: { used: state.used, limit, period: 'month' },
+        [UsageMetric.SttSeconds]: {
+          used: state.reservedSeconds,
+          limit: null,
+          period: 'month' as const,
+        },
       },
     })),
-    recordSpend: jest.fn(async (_u: string, micro: number) => {
-      state.spend += micro;
+    recordSpend: jest.fn(async (_user: string, microUsd: number) => {
+      state.spend += microUsd;
     }),
   };
   return { usage: usage as unknown as UsageService, state, mock: usage };
 }
 
-const seconds = (n: number) => n * BYTES_PER_SECOND;
-const flush = () => new Promise((r) => setImmediate(r));
+const seconds = (value: number) => value * BYTES_PER_SECOND;
+const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-describe('SttMeter', () => {
-  it('reserves ahead in blocks and refunds what was not streamed', async () => {
-    const { usage, state } = fakeUsage(1800);
+describe('SttMeter wallet charging', () => {
+  it('reserves ahead in blocks and refunds unstreamed seconds', async () => {
+    const { usage, state } = fakeUsage(3_600);
     const meter = new SttMeter(usage, 'u1', Tier.Free, {
       blockSeconds: 15,
       prefetchSeconds: 5,
     });
 
-    expect(await meter.start()).toBe(1800);
-    expect(state.used).toBe(15);
+    await expect(meter.start()).resolves.toBeNull();
+    expect(state.balanceVnd).toBe(3_555); // one 15 s block × 3 VND
     expect(meter.add(seconds(9))).toBe(true);
     await flush();
-    expect(state.used).toBe(15);
-    meter.add(seconds(2)); // 11 s > 15 - 5 → next block
+    expect(state.reservedSeconds).toBe(15);
+    meter.add(seconds(2)); // 11 s > 15 - 5 → prefetch another block
     await flush();
-    expect(state.used).toBe(30);
+    expect(state.reservedSeconds).toBe(30);
 
     await meter.settle();
-    expect(state.used).toBe(11);
+    expect(state.reservedSeconds).toBe(11);
+    expect(state.balanceVnd).toBe(3_567); // charged exactly 11 × 3 VND
     await meter.settle();
-    expect(state.used).toBe(11);
+    expect(state.balanceVnd).toBe(3_567);
   });
 
-  it('refuses to start when the month is used up', async () => {
-    const { usage } = fakeUsage(1800, 1800);
+  it('refuses to start when not even one second is affordable', async () => {
+    const { usage } = fakeUsage(2); // less than one second
     await expect(
       new SttMeter(usage, 'u1', Tier.Free).start(),
-    ).rejects.toBeInstanceOf(QuotaExceededException);
+    ).rejects.toBeInstanceOf(InsufficientBalanceException);
   });
 
-  it('takes the last seconds of the month, then stops the stream', async () => {
-    const { usage, state } = fakeUsage(1800, 1790);
+  it('reserves a final short block that uses the remaining wallet balance', async () => {
+    const { usage, state } = fakeUsage(30); // 10 seconds
     const meter = new SttMeter(usage, 'u1', Tier.Free, {
       blockSeconds: 15,
       prefetchSeconds: 5,
     });
-    expect(await meter.start()).toBe(10);
-    expect(state.used).toBe(1800);
+    await expect(meter.start()).resolves.toBeNull();
+    expect(state.reservedSeconds).toBe(10);
+    expect(state.balanceVnd).toBe(0);
+
     expect(meter.add(seconds(6))).toBe(true);
-    await flush();
+    await flush(); // prefetch fails because no balance remains
     expect(meter.add(seconds(3))).toBe(true);
+    expect(meter.add(seconds(1))).toBe(true);
     expect(meter.add(seconds(1))).toBe(false);
     await meter.settle();
-    expect(state.used).toBe(1800);
+    expect(state.balanceVnd).toBe(0);
+    expect(state.reservedSeconds).toBe(10);
   });
 
-  it('refunds into the month each block was reserved in', async () => {
-    const { usage, state } = fakeUsage(null);
+  it('refunds each unused block using its reservation timestamp', async () => {
+    const { usage, state } = fakeUsage(1_000);
     let now = new Date('2026-01-31T23:59:50Z');
-    const meter = new SttMeter(usage, 'u1', Tier.Pro, {
+    const meter = new SttMeter(usage, 'u1', Tier.Free, {
       blockSeconds: 15,
       prefetchSeconds: 5,
       now: () => now,
     });
-    expect(await meter.start()).toBeNull();
+    await meter.start();
     now = new Date('2026-02-01T00:00:05Z');
     meter.add(seconds(12));
     await flush();
     meter.add(seconds(1));
     await meter.settle();
-    // 13 s used of 30 reserved: the 17 s are refunded from February's block.
     expect(state.released).toEqual([
       { at: now, amount: 15 },
       { at: new Date('2026-01-31T23:59:50Z'), amount: 2 },
     ]);
   });
 
-  it('records the provider cost of the audio', async () => {
-    const { usage, state } = fakeUsage(null);
-    const meter = new SttMeter(usage, 'u1', Tier.Pro, {
+  it('records provider cost independently from customer wallet charges', async () => {
+    const { usage, state } = fakeUsage(1_000);
+    const meter = new SttMeter(usage, 'u1', Tier.Free, {
       pricePerHourMicroUsd: 360_000,
     });
     await meter.start();
     meter.add(seconds(10));
     await meter.settle();
-    expect(state.spend).toBeCloseTo(1000);
+    expect(state.spend).toBeCloseTo(1_000);
   });
 
-  it('stops instead of streaming unmetered when a reservation fails', async () => {
-    const { usage, mock } = fakeUsage(null);
-    const meter = new SttMeter(usage, 'u1', Tier.Pro, {
+  it('stops rather than forwarding unmetered audio after a database error', async () => {
+    const { usage, mock } = fakeUsage(1_000);
+    const meter = new SttMeter(usage, 'u1', Tier.Free, {
       blockSeconds: 15,
       prefetchSeconds: 5,
     });
@@ -136,6 +147,7 @@ describe('SttMeter', () => {
     meter.add(seconds(11));
     await flush();
     await flush();
+    expect(meter.failedUnavailable).toBe(true);
     expect(meter.add(seconds(4))).toBe(false);
   });
 });

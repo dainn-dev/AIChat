@@ -23,10 +23,12 @@ Sessions created before this release have `client: null`.
 | `email_verified` | The email was confirmed, by link or by Google. |
 | `has_password` | `false` for Google-only accounts until they set a password. |
 | `google_linked` | A Google account is linked. |
-| `tier_expires_at` | When a paid plan ends (ISO 8601). `null` on free or on a paid plan with no end date. See `billing-api.md`. |
+| `tier_expires_at` | Historical plan compatibility only. New wallet purchases never change it and it does not gate access. |
 
-`GET /me` → `usage.metrics` holds every metered action as
-`{ used, limit, period }` (see `extension-api.md`).
+`GET /me` → `usage` includes the current
+`wallet: { currency: "VND", balance_vnd }`. `usage.metrics` holds every metered
+action as `{ used, limit: null, period }`; `used` is
+historical activity, not a quota (see `billing-api.md` and `extension-api.md`).
 
 ## Public endpoints
 
@@ -101,7 +103,8 @@ Then:
      account is already linked to another Google account, the result is
      `409 GOOGLE_ACCOUNT_MISMATCH`.
    - If no account has that email, a new account is created: verified, with
-     no password, on the `free` plan. `created` is `true`.
+     no password and a zero-balance wallet. The legacy tier field is `free`.
+     `created` is `true`.
 
 `503 GOOGLE_DISABLED` when `GOOGLE_CLIENT_IDS` is empty.
 
@@ -124,8 +127,11 @@ Additional per-user limits: `PATCH /me/settings` 10/minute,
 `DELETE /me` erases the user row and everything that cascades from it:
 sessions, tokens, conversations, messages, screenshots and memories. In the
 same transaction it also deletes `usage_counters` and `spend_counters`,
-which have no foreign key. Payment records (`payment_orders`) are kept for
-accounting, with `user_id` set to `NULL`. They hold no personal data.
+which have no foreign key. The wallet and its ledger cascade with the user, so
+any remaining balance is removed (the portal warns before confirmation).
+Historical plan orders (`payment_orders`) and wallet top-up orders
+(`wallet_topup_orders`) are kept for accounting with `user_id` set to `NULL`.
+They hold no name, email or bank details.
 
 ## Connecting the extension
 

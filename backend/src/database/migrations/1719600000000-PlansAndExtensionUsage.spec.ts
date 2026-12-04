@@ -1,9 +1,9 @@
 import { QueryRunner } from 'typeorm';
 import { UsageMetric } from '../../usage/usage.constants';
 import { Tier } from '../../common/tiers';
-import { PlansAndExtensionUsage1719300000000 } from './1719300000000-PlansAndExtensionUsage';
+import { PlansAndExtensionUsage1719600000000 } from './1719600000000-PlansAndExtensionUsage';
 
-describe('PlansAndExtensionUsage1719300000000', () => {
+describe('PlansAndExtensionUsage1719600000000', () => {
   const record = async (direction: 'up' | 'down'): Promise<string[]> => {
     const queries: string[] = [];
     const queryRunner = {
@@ -12,7 +12,7 @@ describe('PlansAndExtensionUsage1719300000000', () => {
         return Promise.resolve();
       }),
     } as unknown as QueryRunner;
-    await new PlansAndExtensionUsage1719300000000()[direction](queryRunner);
+    await new PlansAndExtensionUsage1719600000000()[direction](queryRunner);
     return queries;
   };
 

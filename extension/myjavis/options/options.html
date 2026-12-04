@@ -63,33 +63,8 @@
   </div>
 </div>
 
-<div class="card"><h2>Own API keys <span class="dim">(Max plan)</span></h2>
-  <p class="dim">Use your own speech and AI accounts instead of Chippi's. Usage then costs you with those providers and does not count against your plan.</p>
-  <label class="check"><input id="own_keys" type="checkbox"><span>Use my own keys</span></label>
-  <p id="own-keys-plan" class="dim" hidden></p>
-  <div data-own>
-    <label><span>Speech provider</span><select id="stt_provider"><option value="soniox">Soniox (speech + translation)</option><option value="deepgram">Deepgram + LLM translation</option></select></label>
-    <div data-provider="soniox" class="grid">
-      <label><span>Soniox API key</span><input id="soniox_api_key" type="password" autocomplete="off"></label>
-      <label><span>Model</span><input id="soniox_model"></label>
-    </div>
-    <div data-provider="deepgram" class="grid">
-      <label><span>Deepgram API key</span><input id="deepgram_api_key" type="password" autocomplete="off"></label>
-      <label><span>Model</span><input id="deepgram_model"></label>
-    </div>
-    <h3>LLM (OpenAI-compatible)</h3>
-    <label><span>URL</span><input id="llm_url" placeholder="https://api.openai.com/v1"></label>
-    <div class="grid"><label><span>Model</span><input id="llm_model"></label>
-    <label><span>API key</span><input id="llm_api_key" type="password" autocomplete="off"></label>
-    <label><span>Vision model</span><input id="vision_model" placeholder="Same as the LLM model"></label></div>
-    <div class="row"><button id="btn-test">Grant access &amp; test</button><span id="test-result" class="dim" role="status"></span></div>
-    <p class="warn">Your keys are stored <strong>unencrypted</strong> in this browser profile. Anyone with access to this profile on this computer can read them. They are never synced to your Google account.</p>
-    <button id="btn-clear" class="danger">Delete all API keys</button>
-  </div>
-</div>
-
 <div class="card"><h2>Privacy</h2>
-  <p class="dim">Chat text you send, live audio, excerpts and screen pictures go to the Chippi service, which passes them to its AI and speech providers to answer. They are not stored on the server. Transcripts, sessions and documents stay on this device. With your own keys they go to the providers you chose instead.</p>
+  <p class="dim">Chat text you send, live audio, excerpts and screen pictures go to the Chippi service, which passes them to its AI and speech providers to answer. They are not stored on the server. Transcripts, sessions and documents stay on this device.</p>
 </div>
 <div class="savebar"><span id="dirty" class="dim grow" role="status"></span><button id="btn-save" class="primary">Save</button></div>
 </div><script type="module" src="options.js"></script></body></html>

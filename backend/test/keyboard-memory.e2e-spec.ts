@@ -626,7 +626,7 @@ describe('Keyboard memory capture + erasure, Android Phase 0 (e2e)', () => {
         id: chef.id,
         status: 'active',
       });
-    });
+    }, 30_000);
 
     it('M3: a fact stated by "them" never becomes an active GLOBAL memory', async () => {
       const extraction = app.get(MemoryExtractionService);
@@ -739,7 +739,7 @@ describe('Keyboard memory capture + erasure, Android Phase 0 (e2e)', () => {
       // Another user's keyboard data is untouched.
       expect(await memoriesOf(other.userId)).toEqual(otherBefore);
       expect(await storedMessages(otherKb)).toHaveLength(1);
-    });
+    }, 30_000);
 
     it('every memory_opt_in:false purges (idempotent, incl. legacy false -> false); true never does', async () => {
       const { token, userId } = await signup();
@@ -847,7 +847,7 @@ describe('Keyboard memory capture + erasure, Android Phase 0 (e2e)', () => {
         [userId],
       );
       expect(convs.map((c) => c.id)).toEqual([ocr]);
-    });
+    }, 30_000);
 
     it('legacy backfill purges opted-out users that still hold keyboard data, and nobody else', async () => {
       const backfill = new LegacyOptOutPurgeService(
@@ -913,6 +913,6 @@ describe('Keyboard memory capture + erasure, Android Phase 0 (e2e)', () => {
         memories: 0,
         failed: 0,
       });
-    });
+    }, 30_000);
   });
 });

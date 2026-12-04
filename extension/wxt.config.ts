@@ -43,9 +43,8 @@ export default defineConfig({
       permissions: [
         'storage', 'activeTab', 'offscreen', 'scripting', 'sidePanel', 'tabCapture', 'unlimitedStorage',
       ],
-      // The Chippi service. Own keys (Max plan) ask for their endpoint at run time.
+      // The Chippi service: the only AI and speech endpoint the extension calls.
       host_permissions: [`${API_URL}/*`],
-      optional_host_permissions: ['https://*/*', 'http://*/*'],
       // The portal hands the extension its sign-in (/connect-extension).
       externally_connectable: { matches: [`${PORTAL_URL}/*`] },
       action: {

@@ -20,8 +20,8 @@ const list = (values: readonly string[]) =>
  *   account is deleted so the payment record stays; the row holds no personal
  *   data of the payer.
  */
-export class Billing1719500000000 implements MigrationInterface {
-  name = 'Billing1719500000000';
+export class Billing1719900000000 implements MigrationInterface {
+  name = 'Billing1719900000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(

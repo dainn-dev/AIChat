@@ -1,10 +1,9 @@
 import { $, el } from '../lib/dom.js';
-import { DEFAULT_SETTINGS, SECRET_KEYS, clearSecrets, loadSettings, saveSettings } from '../lib/settings.js';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from '../lib/settings.js';
 import { LANGUAGES } from '../lib/languages.js';
 import * as db from '../lib/db.js';
 import { PRESETS } from '../copilot/presets.js';
 import { readDocument } from '../copilot/documents.js';
-import { complete } from '../llm/client.js';
 import { ACCOUNT_URL, BILLING_URL, accountInfo } from '../lib/backend.js';
 import { callSw } from '../lib/dom.js';
 
@@ -14,7 +13,7 @@ for (const sel of document.querySelectorAll('[data-langs]')) {
 }
 
 // audio_source lives in the side panel only.
-const fields = [...Object.keys(DEFAULT_SETTINGS), ...SECRET_KEYS].filter((k) => $(k));
+const fields = Object.keys(DEFAULT_SETTINGS).filter((k) => $(k));
 
 function read(input) {
     if (input.type === 'checkbox') return input.checked;
@@ -23,7 +22,7 @@ function read(input) {
         const n = Number(input.value) || DEFAULT_SETTINGS[input.id];
         return Math.min(Number(input.max), Math.max(Number(input.min), n));
     }
-    return input.type === 'password' || input.tagName === 'INPUT' ? input.value.trim() : input.value;
+    return input.tagName === 'INPUT' ? input.value.trim() : input.value;
 }
 
 // Typed but not saved yet: never overwritten by fill().
@@ -43,8 +42,6 @@ function fill(s) {
 }
 
 function toggleSections() {
-    for (const n of document.querySelectorAll('[data-own]')) n.hidden = !$('own_keys').checked;
-    for (const n of document.querySelectorAll('[data-provider]')) n.hidden = n.dataset.provider !== $('stt_provider').value;
     for (const n of document.querySelectorAll('[data-tt]')) n.hidden = n.dataset.tt !== $('translation_type').value;
     for (const n of document.querySelectorAll('[data-modes]')) n.hidden = !n.dataset.modes.split(' ').includes($('copilot').value);
 }
@@ -89,8 +86,8 @@ chrome.storage.onChanged.addListener(async () => {
     renderAccount();
 });
 
-const PLAN_NAMES = { free: 'Free', plus: 'Plus', pro: 'Pro', max: 'Max' };
 const link = (href, text) => el('a', { href, target: '_blank', rel: 'noreferrer' }, text);
+const formatVnd = (value) => `${Number(value || 0).toLocaleString('vi-VN')}₫`;
 
 async function renderAccount() {
     const box = $('account');
@@ -108,47 +105,13 @@ async function renderAccount() {
         );
     } else {
         box.replaceChildren(
-            el('span', { className: 'grow' }, el('strong', {}, a.email), ` · ${PLAN_NAMES[a.tier] || a.tier} plan`),
-            link(BILLING_URL, a.tier === 'free' ? 'Upgrade' : 'Plan & billing'),
+            el('span', { className: 'grow' }, el('strong', {}, a.email), a.wallet ? ` · Wallet ${formatVnd(a.wallet.balance_vnd)}` : ''),
+            link(BILLING_URL, 'Wallet'),
             link(ACCOUNT_URL, 'Account'),
             el('button', { onclick: async () => { await callSw('signOut'); renderAccount(); } }, 'Sign out'),
         );
     }
-    // Own keys need the Max plan; the switch stays visible so it can be turned off.
-    const max = a.tier === 'max';
-    $('own_keys').disabled = !max && !$('own_keys').checked;
-    $('own-keys-plan').hidden = max;
-    $('own-keys-plan').textContent = max ? '' : 'Available on the Max plan. While you are on another plan, Chippi\'s service is used.';
 }
-
-$('btn-clear').addEventListener('click', async () => {
-    if (!confirm('Delete all stored API keys?')) return;
-    await clearSecrets();
-    fill(await loadSettings());
-});
-
-$('btn-test').addEventListener('click', async () => {
-    const out = $('test-result');
-    const s = Object.fromEntries(['llm_url', 'llm_model', 'llm_api_key'].map((k) => [k, read($(k))]));
-    let url;
-    try { url = new URL(s.llm_url); } catch { url = null; }
-    if (!url || !/^https?:$/.test(url.protocol) || !s.llm_model) {
-        out.textContent = 'Enter a valid http(s) URL and a model name.';
-        return;
-    }
-    // Must run first: permission prompts need the click's user gesture.
-    const granted = await chrome.permissions.request({ origins: [`${url.protocol}//${url.hostname}/*`] });
-    await saveSettings(s);
-    ['llm_url', 'llm_model', 'llm_api_key'].forEach((k) => dirty.delete(k));
-    renderDirty();
-    out.textContent = granted ? 'Testing…' : 'Access not granted — trying anyway…';
-    try {
-        await complete(s, 'Reply with the single word: ok', { maxTokens: 200 });
-        out.textContent = 'Connected.';
-    } catch (err) {
-        out.textContent = err.message;
-    }
-});
 
 async function renderDocs() {
     const docs = await db.getAll('documents');

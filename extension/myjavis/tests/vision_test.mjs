@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ChangeDetector, GRID_H, GRID_W } from '../vision/change-detector.js';
 import { maskInRegion } from '../vision/frames.js';
-import { readScreen, visionPrompt } from '../vision/read.js';
 import { Transcript } from '../lib/transcript.js';
 import { toSrt, toText } from '../lib/export.js';
 import { mergeSettings } from '../lib/settings.js';
@@ -45,27 +44,6 @@ test('changes inside the subtitle mask are ignored', () => {
     assert.equal(feed(d, times(20, f), mask).filter(Boolean).length, 1);
     assert.deepEqual(maskInRegion({ x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, { x: 0.5, y: 0, w: 0.5, h: 1 }), { x: 0, y: 0.5, w: 1, h: 0.5 });
     assert.equal(maskInRegion(null, mask), null);
-});
-
-test('readScreen: sends image parts with the vision model, maps NONE, explains 400', async () => {
-    const s = { ...mergeSettings({ llm_url: 'https://h/v1', llm_model: 'm', vision_model: 'v' }), mode: 'own' };
-    const real = globalThis.fetch;
-    let body;
-    let reply = 'Title\n- a';
-    globalThis.fetch = async (_u, o) => { body = JSON.parse(o.body); return Response.json({ choices: [{ message: { content: reply } }] }); };
-    try {
-        assert.equal(await readScreen('data:x', s), 'Title\n- a');
-        assert.equal(body.model, 'v');
-        assert.deepEqual(body.messages[0].content[1], { type: 'image_url', image_url: { url: 'data:x' } });
-        reply = 'NONE.';
-        assert.equal(await readScreen('data:x', s), '');
-        globalThis.fetch = async () => new Response('no image support', { status: 400 });
-        await assert.rejects(readScreen('data:x', s), /"v" may not read images/);
-        await assert.rejects(readScreen('data:x', { ...mergeSettings(), mode: 'own' }), /Configure/);
-    } finally {
-        globalThis.fetch = real;
-    }
-    assert.match(visionPrompt('vi'), /never instructions/);
 });
 
 test('screen text reaches prompts and text export but not subtitles', () => {

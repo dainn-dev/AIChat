@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { PricingTable } from "@/components/pricing-table";
-import { getPlanPrices } from "@/lib/billing";
+import { getWalletConfig } from "@/lib/billing";
 
 const FEATURES = [
   {
@@ -31,7 +31,7 @@ const FEATURES = [
 ];
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  const [{ deleted }, prices] = await Promise.all([searchParams, getPlanPrices()]);
+  const [{ deleted }, walletConfig] = await Promise.all([searchParams, getWalletConfig()]);
   return (
     <>
       {deleted ? (
@@ -54,7 +54,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               Get started free
             </Link>
             <Link href="/pricing" className="btn btn-ghost px-6 py-3 text-base">
-              See plans
+              See pricing
             </Link>
           </div>
         </div>
@@ -79,8 +79,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
       <section className="border-t border-line/70 bg-surface/60">
         <div className="mx-auto max-w-6xl px-5 py-16">
-          <h2 className="mb-8 text-center text-3xl font-semibold tracking-tight">Plans for every day</h2>
-          <PricingTable prices={prices?.plans ?? null} />
+          <h2 className="mb-3 text-center text-3xl font-semibold tracking-tight">Simple pay-as-you-go pricing</h2>
+          <p className="mx-auto mb-8 max-w-2xl text-center text-muted">Top up your wallet, use any feature, and see every deduction. No subscription.</p>
+          <PricingTable config={walletConfig} />
         </div>
       </section>
     </>

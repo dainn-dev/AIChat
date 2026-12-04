@@ -41,32 +41,21 @@ export interface ObservabilityConfig {
   posthogHost: string;
 }
 
-/**
- * Per-tier usage limits. `null` for a dimension means "unlimited"; `0` turns
- * the action off for the tier. Daily counters reset at 00:00 UTC, monthly ones
- * on the 1st (see `METRIC_PERIOD`).
- *
- * `dailySpendCapMicroUsd` is the per-user, per-day LLM spend ceiling in
- * micro-USD (1e-6 USD). It bounds abuse on "unlimited" plans (DAI-124 §5.10)
- * even when counts are uncapped.
- */
-export interface TierLimits {
-  repliesPerDay: number | null;
-  screenshotsPerDay: number | null;
-  /** Extension chat tools: translate, rewrite, tone, reply suggestions. */
-  assistPerDay: number | null;
-  copilotPerDay: number | null;
-  visionPerDay: number | null;
-  sttSecondsPerMonth: number | null;
-  ttsCharsPerMonth: number | null;
-  dailySpendCapMicroUsd: number | null;
-}
+/** @deprecated Historical prepaid-plan records only; plans are no longer sold. */
+export type BillingPeriod = 'month' | 'year';
+/** @deprecated Historical prepaid-plan records only; plans are no longer sold. */
+export type PaidTier = 'plus' | 'pro' | 'max';
 
-export interface UsageConfig {
-  free: TierLimits;
-  plus: TierLimits;
-  pro: TierLimits;
-  max: TierLimits;
+/**
+ * Pay-as-you-go wallet: top-up boundaries and whether charging is on. Prices
+ * are the versioned price book in `src/wallet/price-book.ts`.
+ */
+export interface WalletConfig {
+  /** False in local/test by default; production charges unless explicitly disabled. */
+  chargingEnabled: boolean;
+  minTopupVnd: number;
+  maxTopupVnd: number;
+  topupStepVnd: number;
 }
 
 /**
@@ -86,15 +75,15 @@ export interface LlmConfig {
   requestTimeoutMs: number;
   maxRepairRetries: number;
   /**
-   * Model per plan (`LLM_MODEL_FREE` …), sent instead of `replyModel` /
-   * `analysisModel` when the caller knows the user's tier. Unset → default.
+   * Legacy per-tier model overrides (`LLM_MODEL_FREE` …). These may affect
+   * model selection but never wallet prices or feature access. Unset → default.
    */
   tierModels: Partial<Record<'free' | 'plus' | 'pro' | 'max', string>>;
-  /** Model for image input (`LLM_VISION_MODEL`); unset → the plan's model. */
+  /** Model for image input (`LLM_VISION_MODEL`); unset → the selected text model. */
   visionModel?: string;
   /**
-   * USD per million tokens, `[input, output]`, by model, to price calls for the
-   * spend cap (`LLM_PRICES` JSON). `default` applies to unlisted models.
+   * USD per million tokens, `[input, output]`, used only for internal provider
+   * cost accounting (`LLM_PRICES` JSON). `default` applies to unlisted models.
    */
   prices: Record<string, [number, number]>;
 }
@@ -153,7 +142,7 @@ export interface SttConfig {
   apiKey?: string;
   sonioxModel: string;
   deepgramModel: string;
-  /** Provider price, for the spend cap (`STT_PRICE_PER_HOUR_USD`). */
+  /** Provider price used only for internal cost accounting. */
   pricePerHourMicroUsd: number;
   /** Concurrent streams per user (a session streams tab and mic). */
   maxStreamsPerUser: number;
@@ -194,14 +183,7 @@ export interface MailConfig {
   from: string;
 }
 
-/** A plan length you can buy. Paid plans are prepaid; nothing renews by itself. */
-export type BillingPeriod = 'month' | 'year';
-export type PaidTier = 'plus' | 'pro' | 'max';
-
-/**
- * Payments through PayOS (VietQR bank transfer). Without the three PayOS keys
- * checkout answers 503 `BILLING_UNAVAILABLE`; nothing else changes.
- */
+/** Payments through PayOS (VietQR bank transfer). */
 export interface BillingConfig {
   payos: {
     clientId?: string;
@@ -209,28 +191,9 @@ export interface BillingConfig {
     checksumKey?: string;
     baseUrl: string;
   };
-  /** VND per period; `null` = not sold (`BILLING_PRICE_<TIER>_<PERIOD>=off`). */
-  prices: Record<PaidTier, Record<BillingPeriod, number | null>>;
-  /** How long a checkout link stays payable. */
+  /** How long a wallet top-up checkout link stays payable. */
   linkTtlMinutes: number;
 }
-
-/** A VND price: blank → `fallback`, `off`/`none` → null (not sold). */
-const toPrice = (
-  value: string | undefined,
-  fallback: number,
-): number | null => {
-  if (value === undefined || value.trim() === '') return fallback;
-  const trimmed = value.trim().toLowerCase();
-  if (trimmed === 'off' || trimmed === 'none') return null;
-  const n = parseInt(trimmed, 10);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
-};
-
-const prices = (tier: string, month: number, year: number) => ({
-  month: toPrice(process.env[`BILLING_PRICE_${tier}_MONTH`], month),
-  year: toPrice(process.env[`BILLING_PRICE_${tier}_YEAR`], year),
-});
 
 const toBool = (value: string | undefined, fallback = false): boolean => {
   if (value === undefined) return fallback;
@@ -250,60 +213,6 @@ const toFloat = (value: string | undefined, fallback: number): number => {
   const n = parseFloat(value);
   return Number.isFinite(n) ? n : fallback;
 };
-
-/**
- * Parse an optional USD spend cap (e.g. "20" or "20.50") into micro-USD.
- * An unset/blank/`unlimited`/`0` value disables the cap (returns `null`).
- */
-const toSpendCapMicroUsd = (value: string | undefined): number | null => {
-  if (value === undefined) return null;
-  const trimmed = value.trim().toLowerCase();
-  if (trimmed === '' || trimmed === 'unlimited' || trimmed === 'none') {
-    return null;
-  }
-  const usd = parseFloat(trimmed);
-  if (!Number.isFinite(usd) || usd <= 0) return null;
-  return Math.round(usd * 1_000_000);
-};
-
-/** A count limit: blank → `fallback`, `unlimited`/`none` → null, else a non-negative integer. */
-const toLimit = (
-  value: string | undefined,
-  fallback: number | null,
-): number | null => {
-  if (value === undefined || value.trim() === '') return fallback;
-  const trimmed = value.trim().toLowerCase();
-  if (trimmed === 'unlimited' || trimmed === 'none') return null;
-  const n = parseInt(trimmed, 10);
-  return Number.isFinite(n) && n >= 0 ? n : fallback;
-};
-
-const LIMIT_ENV: Record<
-  Exclude<keyof TierLimits, 'dailySpendCapMicroUsd'>,
-  string
-> = {
-  repliesPerDay: 'REPLIES_PER_DAY',
-  screenshotsPerDay: 'SCREENSHOTS_PER_DAY',
-  assistPerDay: 'ASSIST_PER_DAY',
-  copilotPerDay: 'COPILOT_PER_DAY',
-  visionPerDay: 'VISION_PER_DAY',
-  sttSecondsPerMonth: 'STT_SECONDS_PER_MONTH',
-  ttsCharsPerMonth: 'TTS_CHARS_PER_MONTH',
-};
-
-/** One tier's limits: `USAGE_<TIER>_<LIMIT>` env vars over the plan defaults. */
-function tierLimits(tier: string, defaults: TierLimits): TierLimits {
-  const out = { ...defaults };
-  for (const [key, name] of Object.entries(LIMIT_ENV) as [
-    keyof typeof LIMIT_ENV,
-    string,
-  ][]) {
-    out[key] = toLimit(process.env[`USAGE_${tier}_${name}`], defaults[key]);
-  }
-  const cap = process.env[`USAGE_${tier}_DAILY_SPEND_CAP_USD`];
-  if (cap !== undefined) out.dailySpendCapMicroUsd = toSpendCapMicroUsd(cap);
-  return out;
-}
 
 /** `LLM_PRICES` JSON: `{"model": [inUsdPerMTok, outUsdPerMTok], "default": [..]}`. */
 function toPrices(value: string | undefined): Record<string, [number, number]> {
@@ -382,52 +291,15 @@ export default () => ({
     posthogApiKey: process.env.POSTHOG_API_KEY,
     posthogHost: process.env.POSTHOG_HOST ?? 'https://us.i.posthog.com',
   } satisfies ObservabilityConfig,
-  usage: {
-    // Defaults follow the published plans; every number is overridable.
-    free: tierLimits('FREE', {
-      repliesPerDay: 20,
-      screenshotsPerDay: 5,
-      assistPerDay: 30,
-      copilotPerDay: 0,
-      visionPerDay: 0,
-      sttSecondsPerMonth: 30 * 60,
-      ttsCharsPerMonth: 0,
-      // Bounds what counts do not: live subtitles are uncounted.
-      dailySpendCapMicroUsd: 1_000_000,
-    }),
-    plus: tierLimits('PLUS', {
-      repliesPerDay: 300,
-      screenshotsPerDay: 50,
-      assistPerDay: 500,
-      // Hints fire after each remark of the other side during a meeting.
-      copilotPerDay: 1000,
-      visionPerDay: 20,
-      sttSecondsPerMonth: 10 * 3600,
-      ttsCharsPerMonth: 0,
-      dailySpendCapMicroUsd: 5_000_000,
-    }),
-    pro: tierLimits('PRO', {
-      repliesPerDay: null,
-      screenshotsPerDay: null,
-      assistPerDay: null,
-      copilotPerDay: null,
-      visionPerDay: 200,
-      sttSecondsPerMonth: 40 * 3600,
-      ttsCharsPerMonth: 300_000,
-      // Default Pro abuse ceiling: $20/user/day. Set to "unlimited" to disable.
-      dailySpendCapMicroUsd: 20_000_000,
-    }),
-    max: tierLimits('MAX', {
-      repliesPerDay: null,
-      screenshotsPerDay: null,
-      assistPerDay: null,
-      copilotPerDay: null,
-      visionPerDay: 500,
-      sttSecondsPerMonth: 100 * 3600,
-      ttsCharsPerMonth: 1_000_000,
-      dailySpendCapMicroUsd: 50_000_000,
-    }),
-  } satisfies UsageConfig,
+  wallet: {
+    chargingEnabled: toBool(
+      process.env.WALLET_CHARGING_ENABLED,
+      process.env.NODE_ENV === 'production',
+    ),
+    minTopupVnd: toInt(process.env.WALLET_MIN_TOPUP_VND, 10_000),
+    maxTopupVnd: toInt(process.env.WALLET_MAX_TOPUP_VND, 10_000_000),
+    topupStepVnd: toInt(process.env.WALLET_TOPUP_STEP_VND, 1_000),
+  } satisfies WalletConfig,
   llm: {
     // Decision #1: default to the OpenAI-compatible provider when a key is
     // available, else the keyless deterministic stub (local/test). An explicit
@@ -546,12 +418,6 @@ export default () => ({
       baseUrl: (
         process.env.PAYOS_BASE_URL?.trim() || 'https://api-merchant.payos.vn'
       ).replace(/\/+$/, ''),
-    },
-    // Placeholder prices until the real ones are set: a year costs 10 months.
-    prices: {
-      plus: prices('PLUS', 99_000, 990_000),
-      pro: prices('PRO', 249_000, 2_490_000),
-      max: prices('MAX', 399_000, 3_990_000),
     },
     linkTtlMinutes: toInt(process.env.BILLING_LINK_TTL_MINUTES, 15),
   } satisfies BillingConfig,

@@ -38,6 +38,8 @@ const securityHeaders = [
  * server only; see src/lib/session.ts and src/proxy.ts.
  */
 const nextConfig: NextConfig = {
+  // Produces the minimal server.js image used by deploy/pi/compose.yml.
+  output: "standalone",
   poweredByHeader: false,
   turbopack: {
     rules: {

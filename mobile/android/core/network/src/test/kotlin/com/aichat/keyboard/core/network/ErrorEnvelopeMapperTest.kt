@@ -44,6 +44,27 @@ class ErrorEnvelopeMapperTest {
     }
 
     @Test
+    fun `402 INSUFFICIENT_BALANCE carries wallet details as long values`() {
+        val error = ErrorEnvelopeMapper.fromHttp(
+            402,
+            body(
+                "INSUFFICIENT_BALANCE",
+                "Your wallet balance is too low.",
+                """{"metric":"reply","units":1,"required_vnd":50,"balance_vnd":3000000000}""",
+            ),
+        )
+        assertEquals(
+            ApiError.InsufficientBalance(
+                "Your wallet balance is too low.",
+                requiredVnd = 50L,
+                balanceVnd = 3_000_000_000L,
+                metric = "reply",
+            ),
+            error,
+        )
+    }
+
+    @Test
     fun `402 spend cap maps to QuotaExceeded without a limit`() {
         val error = ErrorEnvelopeMapper.fromHttp(
             402,

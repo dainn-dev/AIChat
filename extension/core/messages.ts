@@ -6,10 +6,8 @@ export interface AccountStatus {
   signedIn: boolean;
   email: string | null;
   tier: 'free' | 'plus' | 'pro' | 'max' | null;
-  /** Max plan with "Use my own keys" on: calls skip the service. */
-  ownKeys: boolean;
-  /** Today's assists (translate, rewrite, reply); null when unknown. */
-  usage: { used: number; limit: number | null } | null;
+  /** Current Chippi wallet balance; null when signed out or temporarily unavailable. */
+  wallet: { currency: 'VND'; balance_vnd: number } | null;
 }
 
 export interface AccountActions {

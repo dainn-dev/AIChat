@@ -1,23 +1,17 @@
 // One capture session: audio → STT → transcript → overlay / copilot events.
 
 import { openMic, openTab, pump } from '../audio/capture.js';
-import { SonioxClient } from '../stt/soniox.js';
-import { DeepgramClient } from '../stt/deepgram.js';
-import { translate } from '../llm/translate.js';
-import { complete, completeStream } from '../llm/client.js';
 import { Transcript } from '../lib/transcript.js';
 import * as db from '../lib/db.js';
 import { presetFor, PLAIN_LABELS } from '../copilot/presets.js';
-import { earlyPrompt, suggestPrompt } from '../copilot/prompts.js';
 import { gatherItems, selectExcerpts } from '../copilot/excerpts.js';
-import { parseSuggestions } from '../copilot/parse.js';
 import { EarlyScheduler } from '../copilot/early-scheduler.js';
 import { ChangeDetector } from '../vision/change-detector.js';
 import { FrameGrabber, maskInRegion } from '../vision/frames.js';
 import { readScreen } from '../vision/read.js';
-import { SilenceFilter, isSilent } from '../copilot/silence.js';
+import { isSilent } from '../copilot/silence.js';
 import { RelayClient } from '../stt/relay.js';
-import { api, apiStream, copilotBody, friendlyMessage, planHas } from '../lib/backend.js';
+import { api, apiStream, copilotBody } from '../lib/backend.js';
 
 const VISION_TICK_MS = 2000;
 const OVERLAY_POLL_MS = 100;
@@ -58,14 +52,9 @@ export class Session {
         });
     }
 
-    /** Through the service, the copilot needs a plan with it. */
+    /** Every signed-in wallet user can run any copilot preset. */
     _allowedPreset(settings) {
-        const preset = presetFor(settings.copilot);
-        return preset && this._service(settings) && !planHas(settings.tier, 'copilot') ? null : preset;
-    }
-
-    _service(settings = this._settings) {
-        return settings.mode !== 'own';
+        return presetFor(settings.copilot);
     }
 
     get _labels() {
@@ -87,9 +76,6 @@ export class Session {
                 if (this._source === 'mic') throw new Error(`Microphone unavailable: ${err.message}`);
                 this._emit({ type: 'error', message: `Microphone unavailable (${err.message}) — continuing with tab audio only.` });
             }
-        }
-        if (presetFor(this._settings.copilot) && !this._preset) {
-            this._emit({ type: 'error', message: 'The copilot needs the Plus plan or higher. Subtitles run without it.' });
         }
         this._timers = [
             setInterval(() => this._tick(), TICK_MS),
@@ -122,10 +108,8 @@ export class Session {
             },
             onError: (message) => this._emit({ type: 'error', message }),
         };
-        if (this._service()) return new RelayClient(cb);
-        return this._settings.stt_provider === 'deepgram'
-            ? new DeepgramClient(cb, (text) => translate(text, this._settings))
-            : new SonioxClient(cb);
+        // Speech always goes through the Chippi relay (/v1/stt/stream).
+        return new RelayClient(cb);
     }
 
     _endpoint(source) {
@@ -168,7 +152,6 @@ export class Session {
         this._hintAbort = abort;
         const preset = this._preset;
         // The service drops silent answers itself.
-        const filter = preset.mayBeSilent && !this._service() ? new SilenceFilter() : null;
         let shown = '';
         const show = (text, done) => {
             this._hint = text;
@@ -180,25 +163,15 @@ export class Session {
                 recent: this._transcript.recentLines(6, this._labels),
                 context: await this._context(question),
             };
-            const onDelta = (d) => {
-                const text = filter ? filter.push(d) : d;
-                if (!text || abort.signal.aborted) return;
-                shown += text;
-                show(shown, false);
-            };
-            let full;
-            if (this._service()) {
-                await apiStream('/v1/live/hints', copilotBody(preset, this._settings, x), {
-                    signal: abort.signal,
-                    onEvent: (e) => { if (typeof e.delta === 'string') onDelta(e.delta); },
-                });
-                full = shown;
-            } else {
-                full = await completeStream(this._settings, earlyPrompt(preset, this._settings, x), {
-                    signal: abort.signal, onDelta,
-                });
-            }
-            if (!abort.signal.aborted && !isSilent(full) && full.trim()) show(full.trim(), true);
+            await apiStream('/v1/live/hints', copilotBody(preset, this._settings, x), {
+                signal: abort.signal,
+                onEvent: (e) => {
+                    if (typeof e.delta !== 'string' || !e.delta || abort.signal.aborted) return;
+                    shown += e.delta;
+                    show(shown, false);
+                },
+            });
+            if (!abort.signal.aborted && !isSilent(shown) && shown.trim()) show(shown.trim(), true);
         } catch (err) {
             if (!abort.signal.aborted) this._emit({ type: 'error', message: `Hint failed: ${err.message}` });
         } finally {
@@ -217,13 +190,8 @@ export class Session {
             recent: this._transcript.recentLines(8, this._labels),
             context: await this._context(`${question} ${draft}`),
         };
-        if (this._service()) {
-            const res = await api('/v1/live/suggest', copilotBody(this._preset, this._settings, x));
-            this._suggestions = res.suggestions;
-        } else {
-            const raw = await complete(this._settings, suggestPrompt(this._preset, this._settings, x), { maxTokens: 800 });
-            this._suggestions = parseSuggestions(raw, this._settings.suggestion_type);
-        }
+        const res = await api('/v1/live/suggest', copilotBody(this._preset, this._settings, x));
+        this._suggestions = res.suggestions;
         this._emit({ type: 'suggestions', items: this._suggestions });
     }
 
@@ -255,7 +223,7 @@ export class Session {
     }
 
     _visionAllowed() {
-        return !this._service() || planHas(this._settings.tier, 'vision');
+        return true;
     }
 
     async _visionTick() {
@@ -291,7 +259,6 @@ export class Session {
 
     /** @returns {Promise<boolean>} false when there was nothing to read */
     async readScreen() {
-        if (!this._visionAllowed()) throw new Error(friendlyMessage('UPGRADE_REQUIRED', '', { required_tier: 'plus' }));
         if (!this._frames) throw new Error('Screen reading needs tab audio. Enable it in Settings, then press ▶ again.');
         if (this._reading) throw new Error('Already reading the screen…');
         this._reading = true;

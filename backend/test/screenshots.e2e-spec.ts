@@ -14,8 +14,8 @@ import { ScreenshotsService } from '../src/screenshots/screenshots.service';
  *  - AC-O1: valid {ocr_text, extracted_messages[]} -> conversation + messages
  *    (source='ocr') + screenshots row persisted; s3_key NULL (no raw image).
  *  - AC-O2: blank/garbled input -> 422 OCR_FAILED, screenshot counter unchanged.
- *  - AC-O3: Free tier -> 5 screenshots/day succeed, 6th rejected; counter shows
- *    exactly 5, no over-count under concurrent calls.
+ *  - Wallet billing: every success is recorded in usage history, with no
+ *    periodic quota and no lost increments under concurrent calls.
  *  - Retention cap: a conversation keeps only its newest 2,000 messages
  *    (oldest dropped on append), same as keyboard captures.
  *  - POST /screenshots/:id/analyze: analysis for an owned id; 404 for
@@ -80,7 +80,7 @@ describe('Screenshots WS-5 (e2e)', () => {
     await app?.close();
   });
 
-  it('AC-O1: valid OCR ingest persists conversation + ocr messages + screenshot (s3_key NULL); counter = 1', async () => {
+  it('AC-O1: valid OCR ingest persists conversation + ocr messages + screenshot (s3_key NULL); upload is free', async () => {
     const token = await signup();
 
     const res = await http()
@@ -93,8 +93,10 @@ describe('Screenshots WS-5 (e2e)', () => {
     expect(screenshot_id).toEqual(expect.any(String));
     expect(conversation_id).toEqual(expect.any(String));
     expect(res.body.extracted_messages).toHaveLength(2);
-    expect(res.body.usage.screenshots_used).toBe(1);
-    expect(res.body.usage.screenshots_limit).toBe(5);
+    // Upload is free: only the AI analysis is charged and counted.
+    expect(res.body.usage.screenshots_used).toBe(0);
+    expect(res.body.usage.screenshots_limit).toBeNull();
+    expect(res.body.usage.wallet).toEqual({ currency: 'VND', balance_vnd: 0 });
 
     // Screenshot row: no raw image is stored (retention policy), OCR succeeded.
     const shot = await ds.query(
@@ -128,8 +130,8 @@ describe('Screenshots WS-5 (e2e)', () => {
     expect(msgs[0]).toMatchObject({ sender: 'them', position: 0 });
     expect(msgs[1]).toMatchObject({ sender: 'me', position: 1 });
 
-    // Counter advanced exactly once.
-    expect(await screenshotsUsed(token)).toBe(1);
+    // Nothing was charged or counted for the upload itself.
+    expect(await screenshotsUsed(token)).toBe(0);
   });
 
   it('AC-O2: blank OCR text -> 422 OCR_FAILED and the screenshot counter never moves', async () => {
@@ -158,48 +160,37 @@ describe('Screenshots WS-5 (e2e)', () => {
     expect(await screenshotsUsed(token)).toBe(0);
   });
 
-  it('AC-O3 (sequential): 5 screenshots/day succeed, the 6th is rejected 429; counter shows exactly 5', async () => {
+  it('accepts any number of uploads without a periodic quota and without charging', async () => {
     const token = await signup();
 
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 6; i++) {
       const res = await http()
         .post('/screenshots')
         .set(auth(token))
         .send(validBody());
       expect(res.status).toBe(201);
-      expect(res.body.usage.screenshots_used).toBe(i);
+      expect(res.body.usage.screenshots_limit).toBeNull();
     }
 
-    const sixth = await http()
+    expect(await screenshotsUsed(token)).toBe(0);
+  });
+
+  it('counts 8 simultaneous analyses without losing usage increments', async () => {
+    const token = await signup();
+    const created = await http()
       .post('/screenshots')
       .set(auth(token))
       .send(validBody());
-    expect(sixth.status).toBe(429);
-    expect(sixth.body.error.code).toBe('QUOTA_EXCEEDED');
-    expect(sixth.body.error.details).toMatchObject({
-      metric: 'screenshot',
-      limit: 5,
-    });
-
-    expect(await screenshotsUsed(token)).toBe(5);
-  });
-
-  it('AC-O3 (concurrent): 8 simultaneous uploads never over-count; exactly 5 succeed and counter = 5', async () => {
-    const token = await signup();
 
     const results = await Promise.all(
       Array.from({ length: 8 }, () =>
-        http().post('/screenshots').set(auth(token)).send(validBody()),
+        http()
+          .post(`/screenshots/${created.body.screenshot_id}/analyze`)
+          .set(auth(token)),
       ),
     );
-    const statuses = results.map((r) => r.status);
-    const ok = statuses.filter((s) => s === 201).length;
-    const limited = statuses.filter((s) => s === 429).length;
-
-    expect(ok).toBe(5);
-    expect(limited).toBe(3);
-    // The DB counter must equal the limit — proof the reservation is atomic.
-    expect(await screenshotsUsed(token)).toBe(5);
+    expect(results.every((result) => result.status === 200)).toBe(true);
+    expect(await screenshotsUsed(token)).toBe(8);
   });
 
   it('retention cap (security M4): appending past 2,000 messages via ingest keeps only the newest 2,000, in order; memory_sources links survive', async () => {
@@ -214,8 +205,8 @@ describe('Screenshots WS-5 (e2e)', () => {
       await ds.query(`SELECT user_id FROM conversations WHERE id = $1`, [conv])
     )[0].user_id;
 
-    // Fill positions 2..1989 directly (ingest accepts at most 200 per call
-    // and Free allows 5/day), so the conversation holds 1,990 messages.
+    // Fill positions 2..1989 directly (ingest accepts at most 200 per call),
+    // so the conversation holds 1,990 messages.
     await ds.query(
       `INSERT INTO messages (conversation_id, sender, content, position, source)
        SELECT $1, (CASE WHEN n % 2 = 0 THEN 'them' ELSE 'me' END)::message_sender,
@@ -360,14 +351,14 @@ describe('Screenshots WS-5 (e2e)', () => {
   });
 
   describe('POST /screenshots/:id/analyze', () => {
-    it('returns analysis for an owned screenshot and does NOT consume screenshot quota', async () => {
+    it('returns analysis for an owned screenshot and charges the analysis, not the upload', async () => {
       const token = await signup();
       const created = await http()
         .post('/screenshots')
         .set(auth(token))
         .send(validBody());
       expect(created.status).toBe(201);
-      expect(await screenshotsUsed(token)).toBe(1);
+      expect(await screenshotsUsed(token)).toBe(0);
 
       const res = await http()
         .post(`/screenshots/${created.body.screenshot_id}/analyze`)
@@ -381,7 +372,7 @@ describe('Screenshots WS-5 (e2e)', () => {
       expect(Array.isArray(res.body.suggested_replies)).toBe(true);
       expect(res.body).toHaveProperty('usage');
 
-      // Not separately metered: still 1 after analyze.
+      // The analysis is the charged, counted step.
       expect(await screenshotsUsed(token)).toBe(1);
     });
 

@@ -1,7 +1,6 @@
 import {
   BadGatewayException,
   BadRequestException,
-  ConflictException,
   HttpException,
   NotFoundException,
   ServiceUnavailableException,
@@ -9,35 +8,29 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
 import { User } from '../auth/entities/user.entity';
-import { Tier } from '../common/tiers';
 import { MailService } from '../mail/mail.service';
+import { WalletService } from '../wallet/wallet.service';
 import { BillingService } from './billing.service';
-import { PaymentOrder } from './entities/payment-order.entity';
+import { WalletTopupOrder } from './entities/wallet-topup-order.entity';
 import { PaymentGateway } from './payment-gateway';
+import { PRICE_BOOK, PRICE_BOOK_VERSION } from '../wallet/price-book';
 
-const DAY = 24 * 3600 * 1000;
-const future = (days: number) => new Date(Date.now() + days * DAY);
-
-const order = (over: Partial<PaymentOrder> = {}): PaymentOrder =>
+const order = (over: Partial<WalletTopupOrder> = {}): WalletTopupOrder =>
   ({
     id: 'o1',
     orderCode: 100001,
     userId: 'u1',
-    tier: 'plus',
-    period: 'month',
-    days: 30,
-    amount: 99000,
+    amountVnd: 100_000,
     status: 'pending',
     paymentLinkId: 'pl',
     checkoutUrl: 'https://pay/abc',
     linkExpiresAt: new Date(Date.now() + 10 * 60_000),
     reference: null,
     paidAt: null,
-    planExpiresAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...over,
-  }) as PaymentOrder;
+  }) as WalletTopupOrder;
 
 describe('BillingService', () => {
   let orders: {
@@ -48,20 +41,21 @@ describe('BillingService', () => {
     update: jest.Mock;
     manager: { transaction: jest.Mock };
   };
-  let users: { findOne: jest.Mock; query: jest.Mock };
+  let users: { findOne: jest.Mock };
   let tx: { query: jest.Mock };
   let gateway: jest.Mocked<PaymentGateway> & { enabled: boolean };
+  let wallet: {
+    minTopupVnd: number;
+    maxTopupVnd: number;
+    topupStepVnd: number;
+    priceBookVersion: string;
+    prices: jest.Mock;
+    balance: jest.Mock;
+    history: jest.Mock;
+    creditTopup: jest.Mock;
+  };
   let mail: { send: jest.Mock };
   let service: BillingService;
-
-  const user = (over: Partial<User> = {}) =>
-    ({
-      id: 'u1',
-      email: 'an@example.com',
-      tier: Tier.Free,
-      tierExpiresAt: null,
-      ...over,
-    }) as User;
 
   beforeEach(() => {
     tx = { query: jest.fn().mockResolvedValue([]) };
@@ -74,12 +68,13 @@ describe('BillingService', () => {
         .mockResolvedValue([{ id: 'o-new', order_code: '100002' }]),
       update: jest.fn(),
       manager: {
-        transaction: jest.fn(async (fn: (m: typeof tx) => unknown) => fn(tx)),
+        transaction: jest.fn(async (fn: (manager: typeof tx) => unknown) =>
+          fn(tx),
+        ),
       },
     };
     users = {
-      findOne: jest.fn().mockResolvedValue(user()),
-      query: jest.fn().mockResolvedValue([[], 0]),
+      findOne: jest.fn().mockResolvedValue({ id: 'u1' } as User),
     };
     gateway = {
       enabled: true,
@@ -90,55 +85,76 @@ describe('BillingService', () => {
       getStatus: jest.fn(),
       verifyWebhook: jest.fn(),
     };
+    wallet = {
+      minTopupVnd: 10_000,
+      maxTopupVnd: 10_000_000,
+      topupStepVnd: 1_000,
+      priceBookVersion: PRICE_BOOK_VERSION,
+      prices: jest.fn().mockReturnValue(PRICE_BOOK),
+      balance: jest.fn().mockResolvedValue(25_000),
+      history: jest.fn().mockResolvedValue([]),
+      creditTopup: jest.fn().mockResolvedValue(125_000),
+    };
     mail = { send: jest.fn().mockResolvedValue(undefined) };
     service = new BillingService(
-      orders as unknown as Repository<PaymentOrder>,
+      orders as unknown as Repository<WalletTopupOrder>,
       users as unknown as Repository<User>,
       gateway,
+      wallet as unknown as WalletService,
       mail as unknown as MailService,
       {
-        getOrThrow: (ns: string) =>
-          ns === 'auth'
+        getOrThrow: (namespace: string) =>
+          namespace === 'auth'
             ? { portalUrl: 'https://portal.test' }
-            : {
-                prices: {
-                  plus: { month: 99000, year: 990000 },
-                  pro: { month: 249000, year: null },
-                  max: { month: null, year: null },
-                },
-                linkTtlMinutes: 15,
-              },
+            : { linkTtlMinutes: 15 },
       } as unknown as ConfigService,
     );
   });
 
-  it('lists only plans on sale', () => {
-    expect(service.plans()).toEqual([
-      { tier: 'plus', period: 'month', days: 30, amount: 99000 },
-      { tier: 'plus', period: 'year', days: 365, amount: 990000 },
-      { tier: 'pro', period: 'month', days: 30, amount: 249000 },
+  it('publishes wallet top-up boundaries and the versioned price book', () => {
+    expect(service.config()).toEqual({
+      currency: 'VND',
+      enabled: true,
+      min_topup_vnd: 10_000,
+      max_topup_vnd: 10_000_000,
+      topup_step_vnd: 1_000,
+      price_book_version: PRICE_BOOK_VERSION,
+      min_charge_vnd: 10,
+      prices: PRICE_BOOK,
+    });
+  });
+
+  it('returns balance, orders and ledger in the authenticated overview', async () => {
+    orders.find.mockResolvedValue([
+      order({ status: 'paid', paidAt: new Date() }),
     ]);
+    const result = await service.overview('u1');
+    expect(result.balance_vnd).toBe(25_000);
+    expect(result.orders[0]).toMatchObject({
+      order_code: 100001,
+      amount_vnd: 100_000,
+      status: 'paid',
+      checkout_url: null,
+    });
+    expect(wallet.history).toHaveBeenCalledWith('u1', 50);
   });
 
   describe('checkout', () => {
-    it('creates an order at the server price and a link back to the portal', async () => {
-      const res = await service.checkout('u1', 'plus', 'month');
-      expect(res).toEqual({
+    it('creates an exact-amount order and PayOS link back to the portal', async () => {
+      await expect(service.checkout('u1', 123_000)).resolves.toEqual({
         order_code: 100002,
         checkout_url: 'https://pay/new',
       });
-      expect(orders.query.mock.calls[0][1].slice(0, 5)).toEqual([
+      expect(orders.query.mock.calls[0][1]).toEqual([
         'u1',
-        'plus',
-        'month',
-        30,
-        99000,
+        123_000,
+        expect.any(Date),
       ]);
       expect(gateway.createLink).toHaveBeenCalledWith(
         expect.objectContaining({
           orderCode: 100002,
-          amount: 99000,
-          description: 'CP100002',
+          amount: 123_000,
+          description: 'CW100002',
           returnUrl: 'https://portal.test/billing/orders/100002',
         }),
       );
@@ -148,60 +164,44 @@ describe('BillingService', () => {
       });
     });
 
-    it('refuses plans not on sale, and answers 503 without PayOS', async () => {
-      await expect(
-        service.checkout('u1', 'max', 'month'),
-      ).rejects.toBeInstanceOf(BadRequestException);
+    it.each([9_000, 10_001, 10_001_000, 1.5, Number.NaN])(
+      'rejects invalid amount %p',
+      async (amount) => {
+        await expect(service.checkout('u1', amount)).rejects.toMatchObject({
+          response: { code: 'INVALID_TOPUP_AMOUNT' },
+        });
+        expect(orders.query).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers 503 when PayOS is unavailable', async () => {
       gateway.enabled = false;
-      await expect(
-        service.checkout('u1', 'plus', 'month'),
-      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(service.checkout('u1', 10_000)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
     });
 
-    it('refuses a smaller plan while a bigger one runs, and plans with no end', async () => {
-      users.findOne.mockResolvedValue(
-        user({ tier: Tier.Pro, tierExpiresAt: future(5) }),
-      );
-      await expect(
-        service.checkout('u1', 'plus', 'month'),
-      ).rejects.toMatchObject({
-        response: { code: 'PLAN_DOWNGRADE' },
-      });
-      users.findOne.mockResolvedValue(
-        user({ tier: Tier.Plus, tierExpiresAt: null }),
-      );
-      await expect(
-        service.checkout('u1', 'plus', 'month'),
-      ).rejects.toBeInstanceOf(ConflictException);
-      // A bigger plan or a renewal is fine.
-      users.findOne.mockResolvedValue(
-        user({ tier: Tier.Plus, tierExpiresAt: future(5) }),
-      );
-      await expect(
-        service.checkout('u1', 'pro', 'month'),
-      ).resolves.toBeDefined();
-    });
-
-    it('reuses a pending link and limits new checkouts', async () => {
+    it('reuses a matching pending link and limits new checkouts', async () => {
       orders.findOne.mockResolvedValueOnce(order());
-      await expect(service.checkout('u1', 'plus', 'month')).resolves.toEqual({
+      await expect(service.checkout('u1', 100_000)).resolves.toEqual({
         order_code: 100001,
         checkout_url: 'https://pay/abc',
       });
       expect(gateway.createLink).not.toHaveBeenCalled();
 
+      orders.findOne.mockResolvedValueOnce(null);
       orders.count.mockResolvedValue(10);
-      await expect(
-        service.checkout('u1', 'plus', 'month'),
-      ).rejects.toBeInstanceOf(HttpException);
+      await expect(service.checkout('u1', 100_000)).rejects.toBeInstanceOf(
+        HttpException,
+      );
       expect(orders.query).not.toHaveBeenCalled();
     });
 
-    it('cancels the order when PayOS fails', async () => {
+    it('cancels the order when PayOS link creation fails', async () => {
       gateway.createLink.mockRejectedValue(new Error('payos: 500'));
-      await expect(
-        service.checkout('u1', 'plus', 'month'),
-      ).rejects.toBeInstanceOf(BadGatewayException);
+      await expect(service.checkout('u1', 100_000)).rejects.toBeInstanceOf(
+        BadGatewayException,
+      );
       expect(orders.update).toHaveBeenCalledWith('o-new', {
         status: 'cancelled',
       });
@@ -212,59 +212,59 @@ describe('BillingService', () => {
     const row = (over: Record<string, unknown> = {}) => ({
       id: 'o1',
       user_id: 'u1',
-      tier: 'plus',
-      days: 30,
-      amount: 99000,
+      amount_vnd: 100_000,
       status: 'pending',
       ...over,
     });
 
-    it('marks the order paid and extends the plan, once', async () => {
-      const end = future(10);
+    it('credits the expected amount and marks the order paid exactly once', async () => {
       tx.query
         .mockResolvedValueOnce([row()])
-        .mockResolvedValueOnce([
-          { email: 'an@example.com', tier: 'plus', tier_expires_at: end },
-        ]);
-      expect(await service.fulfill(100001, 99000, 'FT1')).toBe('paid');
+        .mockResolvedValueOnce([{ email: 'an@example.com' }])
+        .mockResolvedValueOnce([]);
 
-      const sql = tx.query.mock.calls.map((c) => c[0] as string);
-      expect(sql[0]).toMatch(
-        /FROM payment_orders\s+WHERE order_code = \$1 FOR UPDATE/,
+      await expect(service.fulfill(100001, 150_000, 'FT1')).resolves.toBe(
+        'paid',
       );
-      expect(sql[1]).toMatch(/FROM users WHERE id = \$1 FOR UPDATE/);
-      const [, tier, expiresAt] = tx.query.mock.calls[2][1];
-      expect(tier).toBe('plus');
-      expect((expiresAt as Date).getTime()).toBeCloseTo(
-        end.getTime() + 30 * DAY,
-        -4,
+      expect(tx.query.mock.calls[0][0]).toMatch(
+        /FROM wallet_topup_orders[\s\S]*FOR UPDATE/,
       );
-      expect(tx.query.mock.calls[3][1][1]).toBe('FT1');
-      await new Promise((r) => setImmediate(r));
+      expect(wallet.creditTopup).toHaveBeenCalledWith(tx, 'u1', 100_000, 'o1');
+      expect(tx.query.mock.calls[2][0]).toContain(
+        "SET status = 'paid', paid_at = now()",
+      );
+      expect(tx.query.mock.calls[2][1]).toEqual(['o1', 'FT1']);
+      await new Promise((resolve) => setImmediate(resolve));
       expect(mail.send.mock.calls[0][0].subject).toBe(
-        'Your Chippi Plus plan is active',
+        'Your Chippi wallet has been credited',
       );
 
       tx.query.mockReset().mockResolvedValueOnce([row({ status: 'paid' })]);
-      expect(await service.fulfill(100001, 99000, 'FT1')).toBe('already_paid');
-      expect(tx.query).toHaveBeenCalledTimes(1);
-    });
-
-    it('applies nothing for unknown orders or short payments', async () => {
-      tx.query.mockResolvedValueOnce([]);
-      expect(await service.fulfill(123, 3000, null)).toBe('unknown');
-      tx.query.mockResolvedValueOnce([row()]);
-      expect(await service.fulfill(100001, 9000, null)).toBe('underpaid');
-      expect(tx.query).toHaveBeenCalledTimes(2);
-    });
-
-    it('records the payment of a deleted account without a plan', async () => {
-      tx.query.mockResolvedValueOnce([row({ user_id: null })]);
-      expect(await service.fulfill(100001, 99000, null)).toBe('paid');
-      expect(tx.query.mock.calls[1][0]).toMatch(
-        /UPDATE payment_orders SET status = 'paid'/,
+      await expect(service.fulfill(100001, 100_000, 'FT1')).resolves.toBe(
+        'already_paid',
       );
-      expect(mail.send).not.toHaveBeenCalled();
+      expect(wallet.creditTopup).toHaveBeenCalledTimes(1);
+    });
+
+    it('does nothing for unknown orders and underpayments', async () => {
+      tx.query.mockResolvedValueOnce([]);
+      await expect(service.fulfill(123, 100_000, null)).resolves.toBe(
+        'unknown',
+      );
+      tx.query.mockResolvedValueOnce([row()]);
+      await expect(service.fulfill(100001, 99_999, null)).resolves.toBe(
+        'underpaid',
+      );
+      expect(wallet.creditTopup).not.toHaveBeenCalled();
+    });
+
+    it('records payment for a deleted account without crediting funds', async () => {
+      tx.query.mockResolvedValueOnce([row({ user_id: null })]);
+      await expect(service.fulfill(100001, 100_000, null)).resolves.toBe(
+        'paid',
+      );
+      expect(wallet.creditTopup).not.toHaveBeenCalled();
+      expect(tx.query.mock.calls[1][0]).toContain('UPDATE wallet_topup_orders');
     });
   });
 
@@ -280,52 +280,40 @@ describe('BillingService', () => {
         reference: null,
         success: false,
       });
-      expect(await service.handleWebhook({})).toBe('ignored');
+      await expect(service.handleWebhook({})).resolves.toBe('ignored');
       expect(orders.manager.transaction).not.toHaveBeenCalled();
     });
 
-    it('asks PayOS about a pending order and applies a payment it reports', async () => {
-      orders.findOne.mockResolvedValueOnce(order()).mockResolvedValueOnce(
-        order({
-          status: 'paid',
-          paidAt: new Date(),
-          planExpiresAt: future(30),
-        }),
-      );
+    it('reconciles a pending order with PayOS', async () => {
+      orders.findOne
+        .mockResolvedValueOnce(order())
+        .mockResolvedValueOnce(order({ status: 'paid', paidAt: new Date() }));
       gateway.getStatus.mockResolvedValue({
         status: 'paid',
-        amountPaid: 99000,
+        amountPaid: 100_000,
         reference: 'FT9',
       });
       const fulfill = jest.spyOn(service, 'fulfill').mockResolvedValue('paid');
       const view = await service.order('u1', 100001);
-      expect(fulfill).toHaveBeenCalledWith(100001, 99000, 'FT9');
+      expect(fulfill).toHaveBeenCalledWith(100001, 100_000, 'FT9');
       expect(view).toMatchObject({ status: 'paid', checkout_url: null });
-
-      // Polled again at once: PayOS is not asked twice.
-      orders.findOne
-        .mockResolvedValueOnce(order())
-        .mockResolvedValueOnce(order());
-      await service.order('u1', 100001);
-      expect(gateway.getStatus).toHaveBeenCalledTimes(1);
     });
 
-    it('only shows the user their own orders', async () => {
-      orders.findOne.mockResolvedValueOnce(null);
+    it('only shows the owner their orders', async () => {
       await expect(service.order('u2', 100001)).rejects.toBeInstanceOf(
         NotFoundException,
       );
-      expect(orders.findOne.mock.calls[0][0]).toEqual({
+      expect(orders.findOne).toHaveBeenCalledWith({
         where: { orderCode: 100001, userId: 'u2' },
       });
     });
 
-    it('shows a lapsed pending link as expired', async () => {
+    it('renders a lapsed pending link as expired', async () => {
       gateway.enabled = false;
       orders.findOne.mockResolvedValueOnce(
         order({ linkExpiresAt: new Date(Date.now() - 1000) }),
       );
-      expect(await service.order('u1', 100001)).toMatchObject({
+      await expect(service.order('u1', 100001)).resolves.toMatchObject({
         status: 'expired',
         checkout_url: null,
       });

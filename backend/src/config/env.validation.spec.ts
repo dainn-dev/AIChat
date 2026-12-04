@@ -25,6 +25,37 @@ describe('validateEnv', () => {
     );
   });
 
+  describe('wallet billing', () => {
+    it('coerces positive integer top-up settings', () => {
+      const result = validateEnv({
+        WALLET_MIN_TOPUP_VND: '20000',
+        WALLET_MAX_TOPUP_VND: '5000000',
+        WALLET_TOPUP_STEP_VND: '5000',
+      });
+      expect(result.WALLET_MIN_TOPUP_VND).toBe(20_000);
+      expect(result.WALLET_MAX_TOPUP_VND).toBe(5_000_000);
+      expect(result.WALLET_TOPUP_STEP_VND).toBe(5_000);
+    });
+
+    it.each([
+      [{ WALLET_TOPUP_STEP_VND: 0 }, 'WALLET_TOPUP_STEP_VND'],
+      [
+        { WALLET_MIN_TOPUP_VND: 20_000, WALLET_MAX_TOPUP_VND: 10_000 },
+        'WALLET_MAX_TOPUP_VND',
+      ],
+      [
+        { WALLET_MIN_TOPUP_VND: 10_500, WALLET_TOPUP_STEP_VND: 1_000 },
+        'WALLET_MIN_TOPUP_VND',
+      ],
+      [
+        { WALLET_MAX_TOPUP_VND: 10_000_500, WALLET_TOPUP_STEP_VND: 1_000 },
+        'WALLET_MAX_TOPUP_VND',
+      ],
+    ])('rejects invalid wallet configuration %j', (config, field) => {
+      expect(() => validateEnv(config)).toThrow(field);
+    });
+  });
+
   describe('production safety', () => {
     const safe = {
       NODE_ENV: NodeEnv.Production,

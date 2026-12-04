@@ -2,7 +2,7 @@
 // relays its events to the captured tab. Keeps no state of its own — Chrome
 // may kill it at any time.
 
-import { loadSettings, missingConfig } from './lib/settings.js';
+import { loadSettings, purgeOwnKeySettings } from './lib/settings.js';
 import * as auth from './lib/auth.js';
 import { CONNECT_URL, runtimeSettings, useLocalAuth } from './lib/backend.js';
 import { PORTAL_URL } from './lib/config.js';
@@ -14,7 +14,8 @@ const sessionSettings = () => runtimeSettings(loadSettings);
 const OFFSCREEN = 'offscreen/offscreen.html';
 const OVERLAY_EVENTS = new Set(['state', 'segment', 'provisional']);
 
-// API keys are kept from content scripts by entrypoints/background.ts.
+// Provider keys saved by the removed own-key mode are deleted on every start.
+void purgeOwnKeySettings().catch(() => {});
 
 // The toolbar button opens the Chippi Assistant popup, whose "Live subtitles" button
 // opens this panel. Opening the popup or pressing the shortcut grants
@@ -67,10 +68,7 @@ async function start({ tabId }) {
     starting = true;
     try {
         const settings = await sessionSettings();
-        if (settings.mode === 'own') {
-            const missing = missingConfig(settings);
-            if (missing) throw new Error(missing);
-        } else if (!settings.signedIn) {
+        if (!settings.signedIn) {
             throw new Error('Sign in to Chippi first: click the Chippi Assistant icon, then Sign in.');
         }
         if (await hasOffscreen()) {

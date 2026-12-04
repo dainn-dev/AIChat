@@ -7,8 +7,8 @@ import WebSocket from 'ws';
 import configuration, { AuthConfig } from '../src/config/configuration';
 import { LiveService } from '../src/live/live.service';
 import { UsageService } from '../src/usage/usage.service';
-import { QuotaExceededException } from '../src/usage/exceptions/quota-exceeded.exception';
-import { SpendCapExceededException } from '../src/usage/exceptions/spend-cap-exceeded.exception';
+import { Charge } from '../src/wallet/price-book';
+import { InsufficientBalanceException } from '../src/wallet/exceptions/insufficient-balance.exception';
 import { UsageMetric } from '../src/usage/usage.constants';
 import { SttGateway } from '../src/stt/stt.gateway';
 import {
@@ -30,31 +30,34 @@ describe('STT relay (e2e, no DB)', () => {
   let app: INestApplication;
   let url: string;
   let token: string;
-  const state = { used: 0, limit: 1800 as number | null };
+  const priceVnd = 3; // speech.translate
+  const state = { used: 0, balanceVnd: 3_600 };
 
   const usage = {
-    reserve: jest.fn(
-      async (
-        _u: string,
-        _t: string,
-        metric: UsageMetric,
-        _at: Date,
-        amount: number,
-      ) => {
-        if (state.limit !== null && state.used + amount > state.limit) {
-          throw new QuotaExceededException(metric, state.limit);
-        }
-        state.used += amount;
-      },
-    ),
-    release: jest.fn(
-      async (_u: string, _m: string, _at: Date, amount: number) => {
-        state.used -= amount;
-      },
-    ),
+    reserve: jest.fn(async (_u: string, _t: string, charge: Charge) => {
+      if (state.balanceVnd < charge.vnd) {
+        throw new InsufficientBalanceException({
+          metric: charge.metric,
+          units: charge.units,
+          requiredVnd: charge.vnd,
+          balanceVnd: state.balanceVnd,
+        });
+      }
+      state.balanceVnd -= charge.vnd;
+      state.used += charge.units;
+    }),
+    release: jest.fn(async (_u: string, charge: Charge) => {
+      state.balanceVnd += charge.vnd;
+      state.used -= charge.units;
+    }),
     getUsageSummary: jest.fn(async () => ({
+      wallet: { currency: 'VND', balance_vnd: state.balanceVnd },
       metrics: {
-        stt_seconds: { used: state.used, limit: state.limit, period: 'month' },
+        stt_seconds: {
+          used: state.used,
+          limit: null,
+          period: 'month',
+        },
       },
     })),
     recordSpend: jest.fn(),
@@ -100,7 +103,7 @@ describe('STT relay (e2e, no DB)', () => {
 
   beforeEach(() => {
     state.used = 0;
-    state.limit = 1800;
+    state.balanceVnd = 3_600;
     live.translate.mockReset();
     live.translate.mockImplementation(
       async (_u: unknown, dto: { text: string }) => ({
@@ -145,10 +148,11 @@ describe('STT relay (e2e, no DB)', () => {
     );
     expect(await c.next('ready')).toEqual({
       type: 'ready',
-      remaining_seconds: 1800,
+      remaining_seconds: null,
       translation_mode: 'by_ref',
     });
     expect(state.used).toBe(15);
+    expect(state.balanceVnd).toBe(3_555); // one 15 s block × 3₫
 
     c.ws.send(audio(2));
     c.ws.send(JSON.stringify({ type: 'keepalive' }));
@@ -185,6 +189,7 @@ describe('STT relay (e2e, no DB)', () => {
     });
     await new Promise((r) => setTimeout(r, 20));
     expect(state.used).toBe(2);
+    expect(state.balanceVnd).toBe(3_594); // 2 s × 3₫
   });
 
   it('refuses a bad token, a bad start and audio before start', async () => {
@@ -203,31 +208,37 @@ describe('STT relay (e2e, no DB)', () => {
     expect(await c.closed).toBe(4000);
   });
 
-  it('refuses to start without seconds left', async () => {
-    state.used = 1800;
+  it('refuses to start when the wallet cannot afford one second', async () => {
+    state.balanceVnd = priceVnd - 1;
     const c = await connect();
     c.ws.send(start());
-    expect(await c.closed).toBe(4429);
+    expect(await c.closed).toBe(4402);
     expect(c.events[0]).toMatchObject({
       type: 'error',
-      code: 'QUOTA_EXCEEDED',
+      code: 'INSUFFICIENT_BALANCE',
     });
+    expect(state.used).toBe(0);
   });
 
-  it('stops the stream when the month runs out mid-way', async () => {
-    state.used = 1797;
+  it('uses a final affordable block and stops before forwarding unpaid audio', async () => {
+    state.balanceVnd = 3 * priceVnd;
     const c = await connect();
     c.ws.send(start());
-    expect(await c.next('ready')).toMatchObject({ remaining_seconds: 3 });
+    expect(await c.next('ready')).toMatchObject({ remaining_seconds: null });
+    expect(state.used).toBe(3);
     for (let i = 0; i < 5; i++) c.ws.send(audio(1));
     expect(await c.closed).toBe(1000);
     expect(c.events).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ type: 'error', code: 'QUOTA_EXCEEDED' }),
+        expect.objectContaining({
+          type: 'error',
+          code: 'INSUFFICIENT_BALANCE',
+        }),
       ]),
     );
-    expect(c.events.at(-1)).toMatchObject({ type: 'done' });
-    expect(state.used).toBe(1800);
+    expect(c.events.at(-1)).toMatchObject({ type: 'done', used_seconds: 3 });
+    expect(state.used).toBe(3);
+    expect(state.balanceVnd).toBe(0);
   });
 
   it('allows two streams per user (tab and mic), not three', async () => {
@@ -254,8 +265,15 @@ describe('STT relay (e2e, no DB)', () => {
     expect(state.used).toBe(0);
   });
 
-  it('marks translations past the spend cap and says so once', async () => {
-    live.translate.mockRejectedValue(new SpendCapExceededException(1_000_000));
+  it('marks wallet-unfunded subtitle translations and says so once', async () => {
+    live.translate.mockRejectedValue(
+      new InsufficientBalanceException({
+        metric: UsageMetric.Assist,
+        units: 1,
+        requiredVnd: 50,
+        balanceVnd: 0,
+      }),
+    );
     const c = await connect();
     c.ws.send(start());
     await c.next('ready');
@@ -263,11 +281,11 @@ describe('STT relay (e2e, no DB)', () => {
     c.ws.send(JSON.stringify({ type: 'stop' }));
     await c.closed;
     expect(c.events.filter((e) => e.type === 'translation')).toEqual([
-      { type: 'translation', ref: 1, text: '', error: 'SPEND_CAP_EXCEEDED' },
-      { type: 'translation', ref: 2, text: '', error: 'SPEND_CAP_EXCEEDED' },
+      { type: 'translation', ref: 1, text: '', error: 'INSUFFICIENT_BALANCE' },
+      { type: 'translation', ref: 2, text: '', error: 'INSUFFICIENT_BALANCE' },
     ]);
     expect(
-      c.events.filter((e) => e.code === 'SPEND_CAP_EXCEEDED'),
+      c.events.filter((e) => e.code === 'INSUFFICIENT_BALANCE'),
     ).toHaveLength(1);
   });
 

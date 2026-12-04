@@ -6,9 +6,13 @@ The extension holds no provider URL, model name or API key. It sends the text,
 and the server does the rest:
 
 1. builds the prompt (`src/extension/ext-prompts.ts`);
-2. picks the model for the user's plan (`LLM_MODEL_<TIER>`);
-3. meters the `assist` quota;
-4. returns only the answer.
+2. picks the configured backend model;
+3. charges the price-book price for the operation and text length;
+4. calls the provider and refunds the charge if it fails;
+5. returns only the answer.
+
+The extension has no own-API-key mode: every AI and speech call goes through
+these endpoints and is charged to the wallet.
 
 Errors carry stable codes and never name the provider or model.
 
@@ -17,31 +21,44 @@ The extension gets its session from the portal's `/connect-extension` page
 (`account-api.md`, "Connecting the extension").
 Unknown body fields are rejected with `400` (global `ValidationPipe`).
 
-## Plans
+## Wallet prices and metering
 
-| | Free | Plus | Pro | Max |
-|---|---|---|---|---|
-| Assist calls / day (`assist`) | 30 | 500 | unlimited* | unlimited* |
-| Auto-translate (`auto: true`) | – | ✓ | ✓ | ✓ |
-| Copilot calls / day (`copilot`) | – | 1000 | unlimited* | unlimited* |
-| Vision reads / day (`vision`) | – | 20 | 200 | 500 |
-| Speech-to-text / month (`stt_seconds`) | 30 min | 10 h | 40 h | 100 h |
-| Voice translate | – | – | ✓ | ✓ |
-| Own API key (`byo_key`) | – | – | – | ✓ |
-| Daily spend cap | $1 | $5 | $20 | $50 |
+There are no plan-based feature gates, daily quotas or monthly speech limits.
+All signed-in users can use the endpoints below; each successful action is
+charged from the wallet at the price-book price (`GET /v1/billing/config`;
+full table in `billing-api.md`). The charge is made before provider work and
+refunded exactly if the provider fails or returns an unusable answer.
 
-\* Bounded by the daily spend cap. Spend is the token cost of each call, priced
-with `LLM_PRICES`.
+| Endpoint | SKU | Price |
+|---|---|---|
+| `/v1/ext/translate` (click or auto) | `translate.message` | 20₫ + 7₫ / 100 chars of `text` |
+| `/v1/ext/draft` `translate` | `translate.message` | 20₫ + 7₫ / 100 chars |
+| `/v1/ext/draft` improve / shorten / proofread, `/v1/ext/tone` | `write.edit` | 20₫ + 7₫ / 100 chars |
+| `/v1/ext/draft` `expand` | `write.expand` | 20₫ + 10₫ / 100 chars |
+| `/v1/ext/reply` | `reply.suggest` | 50₫ + 10₫ / 1,000 chars of conversation |
+| `/v1/live/translate` | `live.subtitle_line` | 30₫ |
+| `/v1/live/summary` | `live.summary` | 60₫ + 15₫ / 1,000 chars of `dialogue` |
+| `/v1/live/suggest` | `live.suggest` | 60₫ + 8₫ / 1,000 chars of question + recent + context + draft |
+| `/v1/live/hints` | `live.hints` | 40₫ + 8₫ / 1,000 chars of question + recent + context; silent = 0₫ |
+| `/v1/live/review` | `live.review` | 400₫ |
+| `/v1/live/vision` | `live.vision` | 150₫ |
+| `/v1/stt/stream` | `speech.translate` | 3₫ / second of audio, per stream |
 
-Every limit can be overridden with `USAGE_<TIER>_<LIMIT>` (see `.env.example`).
-Features per plan are defined in `src/common/plans.ts`. Server
-text-to-speech (`tts_chars`) comes in a later phase; its metric and limits
-already exist.
+Every request costs at least 10₫. `GET /me` and metered responses expose
+`wallet.balance_vnd` and a `metrics` map with `{ used, limit: null, period }`;
+`used` is historical activity, not a quota.
+
+An insufficient balance returns HTTP `402 INSUFFICIENT_BALANCE`, including
+`metric`, `units`, `required_vnd` and `balance_vnd` in `details`.
+
+Backend model configuration may still select a model based on a legacy JWT tier
+for compatibility, but the tier does not determine access or prices.
 
 ## Chat tools (`/v1/ext/*`)
 
-Every call spends 1 `assist` unit. The unit is refunded if the call fails,
-including when the model returns no usable answer.
+Every call is charged its SKU price (table above), sized by the characters
+sent. The charge is refunded if the call fails, including when the model
+returns no usable answer.
 
 ### `POST /v1/ext/translate`
 
@@ -51,9 +68,8 @@ including when the model returns no usable answer.
 
 - `text`: 1–8000 chars, no NUL.
 - `lang`: one of `vi en ja ko zh fr de es pt ru th id`.
-- `auto`: `true` when sent by auto-translate rather than a click. It needs a
-  plan with `auto_translate`. Without one the call fails with
-  `403 UPGRADE_REQUIRED` before any quota is spent.
+- `auto`: `true` when sent by auto-translate rather than a click. It has the
+  same wallet price and access rules as a user-triggered translation.
 
 ### `POST /v1/ext/draft`
 
@@ -94,10 +110,9 @@ including when the model returns no usable answer.
 `texts` holds one item, except for `reply`, which returns up to 3 suggestions.
 
 `usage` is the live usage snapshot after the call (the same shape as
-`GET /me`). Its `metrics` map has `{ used, limit, period }` for every metric:
-
-- `limit: null` means unlimited.
-- `period` is `day` or `month`. Monthly metrics reset on the 1st (UTC).
+`GET /me`). It includes `wallet: { currency: "VND", balance_vnd }`. Its
+`metrics` map has `{ used, limit: null, period }` for every metric. `used` is historical activity, not a quota; daily and monthly periods
+are retained only to group history (monthly metrics use the first UTC day).
 
 ## Live sessions (`/v1/live/*`)
 
@@ -105,12 +120,12 @@ These endpoints serve subtitles, the copilot, summaries, reviews and screen
 reading during a captured tab or meeting. Language fields take BCP 47 codes
 (`vi`, `en-US`, `zh-Hant`). `from` and `spoken` also accept `auto`.
 
-| Endpoint | Plan | Metered as |
+| Endpoint | Access | Wallet charge (usage metric) |
 |---|---|---|
-| `translate` | all | not counted; bounded by the spend cap |
-| `summary` | all | 1 `assist` |
-| `suggest`, `hints`, `review` | `copilot` (Plus+) | 1 `copilot` |
-| `vision` | `vision` (Plus+) | 1 `vision` |
+| `translate` | all signed-in users | `live.subtitle_line` (`assist`) |
+| `summary` | all signed-in users | `live.summary` (`assist`) |
+| `suggest`, `hints`, `review` | all signed-in users | `live.suggest` / `live.hints` / `live.review` (`copilot`) |
+| `vision` | all signed-in users | `live.vision` (`vision`) |
 
 As with the chat tools, a call that fails, or that returns `AI_BAD_OUTPUT`,
 is refunded.
@@ -219,7 +234,7 @@ Reads one screen frame.
 
 Response: `{ "text", "usage" }`. `text` is `""` when the frame has nothing to
 read (no slide, diagram, chart, code or document). The image goes to
-`LLM_VISION_MODEL` if that is set, otherwise to the plan's model.
+`LLM_VISION_MODEL` if that is set, otherwise to the configured text model.
 
 ## Speech relay (`/v1/stt/stream`, WebSocket)
 
@@ -246,8 +261,8 @@ Open `wss://<api host>/v1/stt/stream`. Within 5 s, send one text frame:
 The server answers
 `{"type":"ready","remaining_seconds":1785,"translation_mode":"running"}`:
 
-- `remaining_seconds`: the seconds left this month, or `null` when the plan is
-  unlimited.
+- `remaining_seconds`: always `null` with wallet billing; there is no monthly
+  speech quota. Audio time is charged as it is received.
 - `translation_mode` says how translations arrive, which depends on the
   server's provider:
   - `running`: originals come in pieces, and translations as running text
@@ -274,10 +289,10 @@ Other text frames:
 | `{"type":"original","ref","text","language","speaker"}` | A finished piece of transcript. `language` and `speaker` may be `null`. |
 | `{"type":"translation","ref","text"}` | The translation of original `ref`. |
 | `{"type":"translation","text"}` | The next piece of a running translation (no `ref`). Append it. |
-| `{"type":"translation","ref","text":"","error"}` | The translation of `ref` failed. `error` is `TRANSLATION_FAILED` or `SPEND_CAP_EXCEEDED`. |
+| `{"type":"translation","ref","text":"","error"}` | The translation of `ref` failed. `error` is `TRANSLATION_FAILED` or `INSUFFICIENT_BALANCE`. |
 | `{"type":"endpoint"}` | The speaker paused: the utterance is complete. |
 | `{"type":"done","used_seconds"}` | Sent after `stop`, once everything was delivered. The socket then closes with 1000. |
-| `{"type":"error","code","message"}` | Sent before the socket closes with an error code (below). It is also sent once, without closing, for `SPEND_CAP_EXCEEDED`. |
+| `{"type":"error","code","message"}` | Sent before the socket closes with an error code (below). It is also sent once, without closing, when a subtitle translation has insufficient wallet balance. |
 
 Handle both translation forms; `translation_mode` in `ready` says which one
 this stream uses.
@@ -292,12 +307,16 @@ this stream uses.
 | 4001 | `UNAUTHORIZED` | Refresh the token, then reconnect. |
 | 4008 | `START_TIMEOUT` | No `start` within 5 s. |
 | 4009 | `TOO_MANY_STREAMS` | At most 2 streams per user (tab + mic). |
-| 4429 | `QUOTA_EXCEEDED` | No speech seconds left this month. Offer an upgrade. |
-| 4502 | `STT_UNAVAILABLE` | Provider failure. Reconnect with backoff. |
+| 4402 | `INSUFFICIENT_BALANCE` | The wallet cannot afford one speech second. Offer a wallet top-up. |
+| 4429 | `QUOTA_EXCEEDED` | Deprecated compatibility code from pre-wallet servers. |
+| 4502 | `STT_UNAVAILABLE` | Provider or metering failure. Reconnect with backoff. |
 
-When the month runs out mid-stream, the server sends `QUOTA_EXCEEDED`, then
-`done`, then closes with 1000. Seconds that were reserved but not streamed are
-refunded when the socket closes, however it closes.
+The meter reserves 15 seconds before forwarding audio. When a full block is no
+longer affordable, it reserves one final shorter block equal to the number of
+whole seconds the wallet can afford. Once that paid boundary is reached it
+sends `INSUFFICIENT_BALANCE`, then `done`, then closes normally with 1000.
+Unused reserved seconds are refunded exactly when the socket closes, however it
+closes. A database metering failure is `STT_UNAVAILABLE`, never free streaming.
 
 ## Errors
 
@@ -307,14 +326,15 @@ All errors use the envelope `{ "error": { "code", "message", "details?" } }`.
 |---|---|---|---|
 | 400 | `BAD_REQUEST` | Invalid or unknown field, or `lang` missing for a draft translate | `{ fields }` |
 | 401 | `UNAUTHORIZED` | Missing or expired token | |
-| 402 | `SPEND_CAP_EXCEEDED` | Daily spend cap reached | |
-| 403 | `UPGRADE_REQUIRED` | The plan lacks the feature | `{ feature, required_tier }` |
-| 429 | `QUOTA_EXCEEDED` | Daily or monthly limit reached | `{ metric, limit, scope: daily\|monthly }` |
-| 502 | `AI_BAD_OUTPUT` | The model returned reasoning, a cut-off or an empty answer. The unit was refunded, so retry. | |
-| 502 | `UPSTREAM_ERROR` | Provider failure (no provider details) | |
+| 402 | `INSUFFICIENT_BALANCE` | Wallet cannot cover the request's price | `{ metric, units, required_vnd, balance_vnd }` |
+| 429 | `RATE_LIMITED` | Account/auth request-rate protection (not a wallet or usage limit) | `{ retry_after_seconds }` |
+| 502 | `AI_BAD_OUTPUT` | The model returned reasoning, a cut-off or an empty answer. The charge was refunded, so retry. | |
+| 502 | `UPSTREAM_ERROR` | Provider failure; the charge was refunded (no provider details) | |
 
-The extension should show an upgrade prompt on `UPGRADE_REQUIRED`,
-`QUOTA_EXCEEDED` and `SPEND_CAP_EXCEEDED`.
+The extension should show a wallet top-up action for
+`INSUFFICIENT_BALANCE`. It may retain compatibility handling for old servers'
+`UPGRADE_REQUIRED`, `QUOTA_EXCEEDED` and `SPEND_CAP_EXCEEDED`, but current
+servers do not emit those for these endpoints.
 
 ## Privacy
 

@@ -25,7 +25,11 @@ cat > "$ENV_FILE" <<EOF
 NODE_ENV=production
 PORT=3000
 # Native clients send no Origin header; only browser callers are subject to CORS.
-CORS_ORIGINS=https://chat-api.dainn.online
+CORS_ORIGINS=https://chippi.dainn.online
+# Requests arrive through the dedicated cloudflared container.
+TRUST_PROXY_HOPS=1
+PORTAL_URL=https://chippi.dainn.online
+RATE_LIMIT_KEY_SECRET=$(random_hex)
 
 # Database: the compose service "db" (not exposed on the host).
 DATABASE_HOST=db
@@ -40,6 +44,16 @@ JWT_ACCESS_SECRET=$(random_hex)
 JWT_ACCESS_TTL=15m
 REFRESH_TOKEN_TTL_DAYS=30
 BCRYPT_ROUNDS=10
+GOOGLE_CLIENT_IDS=
+
+# Web portal. NEXT_PUBLIC_* values are embedded when its image is built.
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=
+NEXT_PUBLIC_EXTENSION_IDS=
+NEXT_PUBLIC_EXTENSION_URL=
+# Required before public launch; blank values show a launch-blocker notice.
+LEGAL_OPERATOR_NAME=
+LEGAL_CONTACT_EMAIL=
+LEGAL_OPERATOR_ADDRESS=
 
 # LLM: fill in LLM_API_KEY, then: docker compose up -d api
 # Empty key = keyless stub provider (deterministic fake replies, embeddings disabled for real use).
@@ -57,10 +71,11 @@ MEMORY_EXTRACTION_ENABLED=true
 REDIS_HOST=redis
 REDIS_PORT=6379
 
-# Usage / quota
-USAGE_FREE_REPLIES_PER_DAY=20
-USAGE_FREE_SCREENSHOTS_PER_DAY=5
-USAGE_PRO_DAILY_SPEND_CAP_USD=20
+# Wallet billing: production wallet charges default to enabled; set explicit prices as needed.
+WALLET_CHARGING_ENABLED=true
+WALLET_MIN_TOPUP_VND=10000
+WALLET_MAX_TOPUP_VND=10000000
+WALLET_TOPUP_STEP_VND=1000
 
 # Optional integrations (blank = disabled / degraded mode)
 S3_REGION=us-east-1

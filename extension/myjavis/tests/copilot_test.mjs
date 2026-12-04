@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import { EarlyScheduler } from '../copilot/early-scheduler.js';
 import { chunkText, gatherItems, selectExcerpts, tokenize } from '../copilot/excerpts.js';
 import { docxText } from '../copilot/documents.js';
-import { parseReview, parseSuggestions } from '../copilot/parse.js';
 import { PRESETS } from '../copilot/presets.js';
-import { earlyPrompt, reviewPrompt, suggestPrompt } from '../copilot/prompts.js';
-import { SilenceFilter, isSilent } from '../copilot/silence.js';
+import { isSilent } from '../copilot/silence.js';
 import { buildDialogue } from '../copilot/review.js';
 import { splitDialogue, summarize } from '../copilot/summary.js';
 import { mergeSettings } from '../lib/settings.js';
@@ -86,35 +84,10 @@ test('docx extraction', () => {
     assert.throws(() => docxText(zipSync({ 'x.txt': strToU8('') })), /DOCX/);
 });
 
-test('silence token never leaks', () => {
-    const feed = (chunks) => { const f = new SilenceFilter(); return chunks.map((c) => f.push(c)).join(''); };
-    assert.equal(feed(['NO', 'NE', '.']), '');
-    assert.equal(feed(['No', 'thing yet']), 'Nothing yet');
-    assert.equal(feed(['- Ask', ' x']), '- Ask x');
+test('silence token is recognised in any case and punctuation', () => {
     assert.ok(isSilent(' None.\n'));
-});
-
-test('prompts: meeting never mentions interviews; interview is grounded', () => {
-    const s = mergeSettings();
-    const x = { recent: '', context: '', question: 'q' };
-    const m = PRESETS.meeting;
-    for (const p of [suggestPrompt(m, s, x), earlyPrompt(m, s, x), reviewPrompt(m, { dialogue: '', hasMic: true, language: 'vi' })]) {
-        assert.doesNotMatch(p, /candidate|interview/i);
-    }
-    assert.match(earlyPrompt(m, s, x), /exactly NONE/);
-    assert.match(suggestPrompt(PRESETS.interview, s, x), /Never claim experience/);
-    assert.match(reviewPrompt(PRESETS.interview, { dialogue: '', hasMic: false, language: 'vi' }), /null/);
-});
-
-test('suggestion and review parsing tolerate noise', () => {
-    assert.deepEqual(parseSuggestions('```json\n[{"target":"a","translation":"b"}]\n```', 'both'), [{ target: 'a', translation: 'b' }]);
-    assert.deepEqual(parseSuggestions('["a"]', 'translation'), [{ target: '', translation: 'a' }]);
-    assert.deepEqual(parseSuggestions('- one\n- two', 'target').map((x) => x.target), ['one', 'two']);
-    const r = parseReview('x {"overall":"o","questions":[{"question":"q","score":9},{"question":"w","score":3}]} y', 'scored', true);
-    assert.deepEqual(r.questions.map((q) => q.score), [null, 3]);
-    assert.equal(parseReview('{"questions":[{"question":"q","score":3}]}', 'scored', false).questions[0].score, null);
-    assert.deepEqual(parseReview('{"action_items":[{"task":"t"},{"owner":"z"}]}', 'minutes', true).action_items.length, 1);
-    assert.throws(() => parseReview('none', 'scored', true));
+    assert.ok(isSilent('NONE!'));
+    assert.ok(!isSilent('Nothing yet'));
 });
 
 test('dialogue keeps the newest lines', () => {
@@ -122,26 +95,9 @@ test('dialogue keeps the newest lines', () => {
     assert.equal(buildDialogue(segs, { tab: 'A', mic: 'B' }, 8), 'B: new');
 });
 
-test('summary: splits long transcripts, merges parts, needs content and an LLM', async () => {
+test('summary: splits long transcripts on line boundaries and needs content', async () => {
     const labels = { tab: 'A', mic: 'B' };
     const segs = ['one', ' ', 'two', 'three'].map((original) => ({ source: 'tab', original }));
     assert.deepEqual(splitDialogue(segs, labels, 13), ['A: one\nA: two', 'A: three']);
-    const s = { ...mergeSettings({ llm_url: 'https://h/v1', llm_model: 'm' }), mode: 'own' };
-    await assert.rejects(summarize([], labels, s), /Nothing/);
-    await assert.rejects(summarize(segs, labels, { ...mergeSettings(), mode: 'own' }), /LLM/);
-    const prompts = [];
-    const real = globalThis.fetch;
-    globalThis.fetch = async (_u, { body }) => {
-        prompts.push(JSON.parse(body).messages[0].content);
-        return Response.json({ choices: [{ message: { content: ` S${prompts.length} ` } }] });
-    };
-    try {
-        assert.equal(await summarize(segs, labels, s), 'S1');
-        assert.match(prompts[0], /language code vi[^]*A: three/);
-        const long = [{ source: 'tab', original: 'x'.repeat(15000) }, { source: 'mic', original: 'y'.repeat(15000) }];
-        assert.equal(await summarize(long, labels, s), 'S4');
-        assert.match(prompts[3], /Part 1:\nS2[^]*Part 2:\nS3/);
-    } finally {
-        globalThis.fetch = real;
-    }
+    await assert.rejects(summarize([], labels, mergeSettings()), /Nothing/);
 });

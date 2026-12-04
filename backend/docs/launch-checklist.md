@@ -42,24 +42,31 @@ Production refuses to boot unless these safeguards are explicit:
 - [ ] Restrict `/ready` and infrastructure logs as appropriate; configure
   Sentry/PostHog without request-body capture.
 
-## 3. Providers and plans
+## 3. Wallet prices and providers
 
-- [ ] Set real `BILLING_PRICE_<TIER>_<PERIOD>` values. Compare the backend
-  `/v1/billing/plans`, portal Pricing page and purchase amount.
+- [ ] Review `WALLET_MIN_TOPUP_VND`, `WALLET_MAX_TOPUP_VND`,
+  `WALLET_TOPUP_STEP_VND`, and the price book version and SKU prices in
+  `src/wallet/price-book.ts`. Remove stale `WALLET_PRICE_*` lines from the
+  production env (they are ignored). Compare
+  `GET /v1/billing/config`, the portal Wallet/Pricing pages, and the displayed
+  per-action prices. Confirm production has `WALLET_CHARGING_ENABLED=true`.
 - [ ] Set PayOS client, API and checksum keys through the secret manager.
   Register `https://<api>/v1/billing/payos/webhook`; verify the webhook and a
   browser return to `/billing/orders/<code>`.
-- [ ] Make one low-value sandbox/test purchase if the PayOS account supports
-  it. Confirm one plan activation, duplicate-webhook idempotency, expiry and
-  receipt email. Reverse/refund the test payment according to PayOS procedure.
+- [ ] Make one low-value sandbox/test top-up if the PayOS account supports it.
+  Confirm exact wallet credit, duplicate-webhook idempotency, underpayment
+  handling and receipt email. Reverse/refund the test payment according to
+  PayOS procedure.
 - [ ] Configure `RESEND_API_KEY` and a verified `MAIL_FROM`. Test verification,
   password-reset and payment-receipt delivery without logging links or tokens.
 - [ ] Set Google web/mobile client IDs and verify the production redirect/origin
   configuration.
 - [ ] Set LLM, embedding and STT keys/models in the secret manager. Confirm
-  `LLM_PRICES` and `STT_PRICE_PER_HOUR_USD`, because spend caps depend on them.
-- [ ] Review every published plan limit against `backend/src/common/plans.ts`,
-  backend defaults/overrides and `web/src/lib/plans.ts`.
+  `LLM_PRICES` and `STT_PRICE_PER_HOUR_USD` for internal provider-cost
+  accounting; these values must not create a second customer debit.
+- [ ] Test a successful charge, exact provider-failure refund, concurrent
+  insufficient-balance rejection, STT final affordable block, and settlement
+  of unused STT seconds against a production-shaped database.
 
 ## 4. Portal and extension
 
@@ -77,9 +84,10 @@ Production refuses to boot unless these safeguards are explicit:
 - [ ] Test portal → `/connect-extension` → extension handoff, token refresh,
   remote session revocation and sign-out.
 - [ ] On real Meet/Teams calls, test speech reconnect, one-way/two-way
-  translation, quota exhaustion, copilot, summary and screen reading.
-- [ ] Verify Max own-key mode is unavailable on every other plan and content
-  scripts cannot read `storage.local` tokens or keys.
+  translation, wallet exhaustion, copilot, summary and screen reading.
+- [ ] Verify the options page has no own-API-key section, an install upgraded
+  from an older build has no `secrets` in `storage.local`, and content scripts
+  cannot read the `chippi_auth` tokens.
 
 ## 5. Release verification
 
@@ -112,8 +120,9 @@ npm run build
 ```
 
 Then smoke-test signup, email verification, password reset, Google login,
-extension connection, each AI surface, usage exhaustion, checkout, webhook
-fulfillment, plan expiry, opt-out deletion and account deletion. Confirm no
+extension connection, each AI surface, wallet exhaustion, top-up checkout,
+webhook fulfillment, charge/refund history, opt-out deletion and account
+deletion. Confirm no
 request content, access token, refresh token, provider key or payment key is
 present in browser logs, server logs, Sentry or analytics.
 

@@ -15,9 +15,16 @@ sealed interface ApiError {
     /** 401. The session is missing or expired and could not be refreshed, or the credentials are wrong. */
     data class Unauthorized(override val message: String) : ApiError
 
+    /** 402 `INSUFFICIENT_BALANCE`: the prepaid wallet cannot cover this request. */
+    data class InsufficientBalance(
+        override val message: String,
+        val requiredVnd: Long?,
+        val balanceVnd: Long?,
+        val metric: String?,
+    ) : ApiError
+
     /**
-     * 429 with code `QUOTA_EXCEEDED` (daily count quota, [limit] from `details.limit`), or 402 `SPEND_CAP_EXCEEDED`
-     * (Pro daily spend cap, [limit] is null). [metric] is e.g. `reply`, or `spend_cap` for the spend cap.
+     * Legacy 429 `QUOTA_EXCEEDED` / 402 `SPEND_CAP_EXCEEDED` from servers before wallet billing.
      */
     data class QuotaExceeded(
         override val message: String,

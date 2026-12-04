@@ -1,9 +1,9 @@
 import { BadGatewayException } from '@nestjs/common';
 import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiRequestType } from '../ai/enums/source.enum';
-import { UpgradeRequiredException } from '../common/plans';
 import { Tier } from '../common/tiers';
 import { UsageMetric } from '../usage/usage.constants';
+import { requestCharge, Sku } from '../wallet/price-book';
 import { UsageService } from '../usage/usage.service';
 import { LiveHintsDto } from './dto/live.dto';
 import { LiveService, SilenceGate } from './live.service';
@@ -11,8 +11,7 @@ import { LiveService, SilenceGate } from './live.service';
 describe('LiveService', () => {
   let pipeline: { completeText: jest.Mock; streamText: jest.Mock };
   let usage: {
-    runWithQuota: jest.Mock;
-    assertUnderSpendCap: jest.Mock;
+    runWithCharge: jest.Mock;
     getUsageSummary: jest.Mock;
     refunded: number;
   };
@@ -33,7 +32,7 @@ describe('LiveService', () => {
     usage = {
       refunded: 0,
       // Like the real one: a throw from the work refunds the unit.
-      runWithQuota: jest.fn(
+      runWithCharge: jest.fn(
         async (_u, _t, _m, work: () => Promise<unknown>) => {
           try {
             return await work();
@@ -43,7 +42,6 @@ describe('LiveService', () => {
           }
         },
       ),
-      assertUnderSpendCap: jest.fn().mockResolvedValue(undefined),
       getUsageSummary: jest.fn().mockResolvedValue({}),
     };
     service = new LiveService(
@@ -52,7 +50,7 @@ describe('LiveService', () => {
     );
   });
 
-  it('translates subtitles under the spend cap without counting', async () => {
+  it('charges a subtitle line its flat price', async () => {
     pipeline.completeText.mockResolvedValue('"Xin chào"');
     const res = await service.translate(user(Tier.Free), {
       text: 'Hello',
@@ -60,11 +58,20 @@ describe('LiveService', () => {
       to: 'vi',
     });
     expect(res).toEqual({ text: 'Xin chào' });
-    expect(usage.assertUnderSpendCap).toHaveBeenCalledWith('u1', Tier.Free);
-    expect(usage.runWithQuota).not.toHaveBeenCalled();
+    expect(usage.runWithCharge).toHaveBeenCalledWith(
+      'u1',
+      Tier.Free,
+      {
+        sku: Sku.LiveSubtitleLine,
+        metric: UsageMetric.Assist,
+        units: 1,
+        vnd: 30,
+      },
+      expect.any(Function),
+    );
   });
 
-  it('summarizes long dialogue part by part, then merges, for one assist', async () => {
+  it('summarizes long dialogue part by part, then merges, for one charge sized by length', async () => {
     pipeline.completeText
       .mockResolvedValueOnce('- a')
       .mockResolvedValueOnce('- b')
@@ -80,38 +87,27 @@ describe('LiveService', () => {
     expect(res.text).toBe('- a\n- b');
     expect(pipeline.completeText).toHaveBeenCalledTimes(3);
     expect(pipeline.completeText.mock.calls[2][0].user).toContain('Merge them');
-    expect(usage.runWithQuota).toHaveBeenCalledWith(
+    // 30,009 characters → 60₫ + 31 started thousands × 15₫.
+    expect(dialogue.length).toBe(30_009);
+    expect(usage.runWithCharge).toHaveBeenCalledWith(
       'u1',
       Tier.Free,
-      UsageMetric.Assist,
+      { sku: Sku.LiveSummary, metric: UsageMetric.Assist, units: 1, vnd: 525 },
       expect.any(Function),
     );
   });
 
-  it('gates copilot and vision by plan before spending', async () => {
-    for (const call of [
-      () => service.suggest(user(Tier.Free), hints),
-      () =>
-        service.review(user(Tier.Free), {
-          preset: 'meeting',
-          dialogue: 'x',
-          has_mic: true,
-          language: 'vi',
-        }),
-      () =>
-        service.hints(user(Tier.Free), hints, {
-          signal: new AbortController().signal,
-          delta: jest.fn(),
-        }),
-      () =>
-        service.vision(user(Tier.Free), {
-          image: 'data:image/png;base64,AA==',
-          language: 'vi',
-        }),
-    ]) {
-      await expect(call()).rejects.toBeInstanceOf(UpgradeRequiredException);
-    }
-    expect(usage.runWithQuota).not.toHaveBeenCalled();
+  it('allows wallet-funded copilot use regardless of legacy tier', async () => {
+    pipeline.completeText.mockResolvedValue('["Sure, I can."]');
+    await expect(
+      service.suggest(user(Tier.Free), hints),
+    ).resolves.toMatchObject({
+      suggestions: [{ target: 'Sure, I can.', translation: '' }],
+    });
+    expect(usage.runWithCharge.mock.calls[0][2]).toMatchObject({
+      sku: Sku.LiveSuggest,
+      metric: UsageMetric.Copilot,
+    });
   });
 
   it('refunds a review the model did not return as JSON', async () => {
@@ -133,7 +129,13 @@ describe('LiveService', () => {
     expect(res.suggestions).toEqual([
       { target: 'Sure, I can.', translation: '' },
     ]);
-    expect(usage.runWithQuota.mock.calls[0][2]).toBe(UsageMetric.Copilot);
+    expect(usage.runWithCharge.mock.calls[0][2]).toEqual(
+      requestCharge(
+        UsageMetric.Copilot,
+        Sku.LiveSuggest,
+        hints.question.length + hints.recent.length + hints.context.length,
+      ),
+    );
     expect(pipeline.completeText.mock.calls[0][1]).toBe(AiRequestType.Copilot);
   });
 
@@ -181,7 +183,12 @@ describe('LiveService', () => {
     expect(pipeline.completeText.mock.calls[0][0].images).toEqual([
       'data:image/png;base64,AA==',
     ]);
-    expect(usage.runWithQuota.mock.calls[0][2]).toBe(UsageMetric.Vision);
+    expect(usage.runWithCharge.mock.calls[0][2]).toEqual({
+      sku: Sku.LiveVision,
+      metric: UsageMetric.Vision,
+      units: 1,
+      vnd: 150,
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { plainToInstance } from 'class-transformer';
@@ -7,8 +7,7 @@ import WebSocket, { RawData } from 'ws';
 import { AuthenticatedUser } from '../auth/jwt-payload';
 import { AuthConfig, SttConfig } from '../config/configuration';
 import { LiveService } from '../live/live.service';
-import { QuotaExceededException } from '../usage/exceptions/quota-exceeded.exception';
-import { SpendCapExceededException } from '../usage/exceptions/spend-cap-exceeded.exception';
+import { InsufficientBalanceException } from '../wallet/exceptions/insufficient-balance.exception';
 import { UsageService } from '../usage/usage.service';
 import { SttStartDto } from './dto/stt-start.dto';
 import { SttMeter } from './stt-meter';
@@ -131,7 +130,7 @@ export class SttSession {
   private ref = 0;
   /** Relay-side translations, delivered in utterance order. */
   private tail: Promise<void> = Promise.resolve();
-  private spendCapSent = false;
+  private balanceErrorSent = false;
   private readonly startTimer: NodeJS.Timeout;
 
   constructor(
@@ -171,7 +170,9 @@ export class SttSession {
         ? Buffer.concat(data)
         : Buffer.from(data as Buffer);
       if (!this.meter!.add(pcm.length)) {
-        this.send(quotaError());
+        this.send(
+          this.meter!.failedUnavailable ? unavailableError() : balanceError(),
+        );
         await this.stop();
         return;
       }
@@ -247,18 +248,18 @@ export class SttSession {
     };
 
     const meter = this.relay.meter(user);
-    let remaining: number | null;
+    let remaining: null;
     try {
       remaining = await meter.start();
     } catch (err) {
-      if (err instanceof QuotaExceededException) {
+      if (err instanceof InsufficientBalanceException) {
         return this.fail(
-          SttClose.QuotaExceeded,
-          'QUOTA_EXCEEDED',
-          quotaError().message,
+          SttClose.InsufficientBalance,
+          'INSUFFICIENT_BALANCE',
+          balanceError().message,
         );
       }
-      this.relay.log('speech quota check failed', err);
+      this.relay.log('speech wallet reservation failed', err);
       return this.fail(SttClose.Unavailable, 'STT_UNAVAILABLE', unavailable);
     }
     if (this.isClosed()) {
@@ -313,24 +314,17 @@ export class SttSession {
       .then(() => job)
       .then((r) => {
         if ('t' in r) return this.send({ type: 'translation', ref, text: r.t });
-        const capped = r.err instanceof SpendCapExceededException;
-        if (!capped) this.relay.log('subtitle translation failed', r.err);
+        const insufficient = r.err instanceof InsufficientBalanceException;
+        if (!insufficient) this.relay.log('subtitle translation failed', r.err);
         this.send({
           type: 'translation',
           ref,
           text: '',
-          error: capped ? 'SPEND_CAP_EXCEEDED' : 'TRANSLATION_FAILED',
+          error: insufficient ? 'INSUFFICIENT_BALANCE' : 'TRANSLATION_FAILED',
         });
-        if (capped && !this.spendCapSent) {
-          this.spendCapSent = true;
-          const body = (r.err as HttpException).getResponse() as {
-            message?: string;
-          };
-          this.send({
-            type: 'error',
-            code: 'SPEND_CAP_EXCEEDED',
-            message: body.message ?? 'Daily spend cap reached.',
-          });
+        if (insufficient && !this.balanceErrorSent) {
+          this.balanceErrorSent = true;
+          this.send(balanceError());
         }
       });
   }
@@ -411,8 +405,14 @@ export class SttSession {
 const unavailable =
   'Speech recognition is temporarily unavailable. Reconnect to retry.';
 
-const quotaError = (): Extract<SttServerEvent, { type: 'error' }> => ({
+const balanceError = (): Extract<SttServerEvent, { type: 'error' }> => ({
   type: 'error',
-  code: 'QUOTA_EXCEEDED',
-  message: 'Monthly speech limit reached. Upgrade your plan for more.',
+  code: 'INSUFFICIENT_BALANCE',
+  message: 'Your wallet balance is too low. Add funds to continue.',
+});
+
+const unavailableError = (): Extract<SttServerEvent, { type: 'error' }> => ({
+  type: 'error',
+  code: 'STT_UNAVAILABLE',
+  message: unavailable,
 });

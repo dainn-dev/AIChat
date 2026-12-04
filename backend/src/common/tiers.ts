@@ -1,14 +1,10 @@
 /**
- * Subscription tiers (DAI-124 §1, epic DAI-119; extension plans).
+ * Legacy account tiers (DAI-124 §1, epic DAI-119).
  *
- *   Free → small daily quotas, fast model
- *   Plus → larger quotas, auto-translate, copilot, screen reading
- *   Pro  → unlimited chat tools (bounded by the daily spend cap), voice translation
- *   Max  → Pro, plus the option to bring your own LLM / speech keys
- *
- * Per-tier limits live in config (`usage.<tier>`) and are owned by
- * `UsageService`; per-tier features live in `plans.ts`. Stored in the
- * `user_tier` Postgres enum: keep these strings stable.
+ * Wallet billing no longer uses tiers for quotas, sales or feature access.
+ * They remain in JWTs, historical payment records and the `user_tier` Postgres
+ * enum for wire/database compatibility; keep these strings stable. Backend
+ * model selection may still use per-tier model configuration during migration.
  */
 export enum Tier {
   Free = 'free',

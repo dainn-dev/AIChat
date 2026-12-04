@@ -10,9 +10,9 @@ import {
 import { LlmPrompt } from '../ai/provider/llm-provider.interface';
 import { AiRequestType, AiSource } from '../ai/enums/source.enum';
 import { AuthenticatedUser } from '../auth/jwt-payload';
-import { assertFeature, Feature } from '../common/plans';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { requestCharge, Sku, totalChars } from '../wallet/price-book';
 import {
   ExtDraftDto,
   ExtReplyDto,
@@ -37,8 +37,9 @@ const REPLY_TOKENS = 1200;
 /**
  * Chat tools of the browser extension (`/v1/ext/*`). The extension holds no
  * provider URL, model or key: it sends the text, the server builds the prompt,
- * picks the plan's model, meters the `assist` quota (refunded on failure) and
- * returns only the answer. Errors carry stable codes, never provider details.
+ * picks the configured model, charges the price-book price for the operation
+ * and text length (refunded on failure) and returns only the answer. Errors carry stable codes, never
+ * provider details.
  */
 @Injectable()
 export class ExtensionService {
@@ -51,12 +52,12 @@ export class ExtensionService {
     user: AuthenticatedUser,
     dto: ExtTranslateDto,
   ): Promise<ExtTextsResponse> {
-    if (dto.auto) assertFeature(user.tier, Feature.AutoTranslate);
     return this.one(
       user,
       translatePrompt(dto.text, dto.lang),
       AiRequestType.Translate,
       dto.text,
+      Sku.TranslateMessage,
     );
   }
 
@@ -73,11 +74,18 @@ export class ExtensionService {
         : dto.action === 'proofread'
           ? AiRequestType.Proofread
           : AiRequestType.Rewrite;
+    const sku =
+      dto.action === 'translate'
+        ? Sku.TranslateMessage
+        : dto.action === 'expand'
+          ? Sku.WriteExpand
+          : Sku.WriteEdit;
     return this.one(
       user,
       draftPrompt(dto.text, dto.action, dto.lang ?? 'en'),
       type,
       dto.text,
+      sku,
     );
   }
 
@@ -87,6 +95,7 @@ export class ExtensionService {
       tonePrompt(dto.text, dto.tone),
       AiRequestType.Rewrite,
       dto.text,
+      Sku.WriteEdit,
     );
   }
 
@@ -94,10 +103,14 @@ export class ExtensionService {
     user: AuthenticatedUser,
     dto: ExtReplyDto,
   ): Promise<ExtTextsResponse> {
-    const texts = await this.usage.runWithQuota(
+    const texts = await this.usage.runWithCharge(
       user.sub,
       user.tier,
-      UsageMetric.Assist,
+      requestCharge(
+        UsageMetric.Assist,
+        Sku.ReplySuggest,
+        totalChars(...dto.conversation.map((m) => m.content)),
+      ),
       async () => {
         const raw = await this.pipeline.completeText(
           replyPrompt(dto.conversation, dto.tone),
@@ -121,11 +134,12 @@ export class ExtensionService {
     prompt: LlmPrompt,
     type: AiRequestType,
     text: string,
+    sku: Sku,
   ): Promise<ExtTextsResponse> {
-    const out = await this.usage.runWithQuota(
+    const out = await this.usage.runWithCharge(
       user.sub,
       user.tier,
-      UsageMetric.Assist,
+      requestCharge(UsageMetric.Assist, sku, text.length),
       async () => {
         const raw = await this.pipeline.completeText(
           prompt,

@@ -1,25 +1,31 @@
 # Phase 3 (Share Menu) — Client → Backend Integration Guide
 
 > For the Frontend/Mobile agents building DAI-131–135. Every backend dependency
-> for Phase 3 is already implemented and on `main`; this maps each issue to the
-> exact endpoints, payloads, and error codes it consumes. No new backend work is
-> required for Phase 3.
+> for Phase 3 is implemented; this maps each issue to the endpoints, payloads
+> and wallet/error behavior it consumes.
 
 ## Conventions
 
-- **Base URL:** the API host (local dev: `http://localhost:3000`).
+- **Base URL:** API host (local dev: `http://localhost:3000`).
 - **Auth:** all Phase-3 calls require `Authorization: Bearer <access_token>`.
-- **Error envelope (all endpoints):**
+- **Error envelope:**
   ```json
   { "error": { "code": "STRING_CODE", "message": "…", "details": { } } }
   ```
-  Codes Phase-3 clients must handle: `UNAUTHORIZED` (401), validation (400),
-  `OCR_FAILED` (422), `QUOTA_EXCEEDED` (429), provider failure `502`.
-- **Usage snapshot** (returned by `/me`, `/v1/share/analyze`, `/v1/keyboard/*`):
+  Handle `UNAUTHORIZED` (401), validation (400),
+  `INSUFFICIENT_BALANCE` (402), `OCR_FAILED` (422), and provider failures (502).
+- **Usage snapshot** (from `/me`, `/v1/share/analyze`, `/v1/keyboard/*`):
   ```json
-  { "replies_used": 0, "replies_limit": 20, "screenshots_used": 1, "screenshots_limit": 5 }
+  {
+    "replies_used": 0,
+    "replies_limit": null,
+    "screenshots_used": 1,
+    "screenshots_limit": null,
+    "wallet": { "currency": "VND", "balance_vnd": 99900 }
+  }
   ```
-  `*_limit` is `null` for Pro (unlimited). Drives the quota/upgrade UX (DAI-135).
+  Counts are historical. `*_limit` remains `null` for wire compatibility; it
+  does not mean a quota. Use `wallet.balance_vnd` for the wallet UX.
 
 ---
 
@@ -30,26 +36,25 @@ DAI-127). No new backend; the extension reads/refreshes the app-issued tokens.
 
 - `POST /auth/login` → `{ access_token, refresh_token, user }`
   - `access_token`: short-lived JWT (default 15m) → store in the App Group
-    (iOS) / shared prefs+Keystore (Android); the extension sends it as
-    `Bearer`.
+    (iOS) / shared prefs+Keystore (Android); send it as `Bearer`.
   - `refresh_token`: opaque, long-lived (default 30d).
 - `POST /auth/refresh { refresh_token }` → new `{ access_token, refresh_token }`
   (refresh token **rotates** — persist the new one; the old one is revoked).
-- `GET /me` → `{ user, usage }` — use to validate the session and seed quota UI.
-- **No valid session:** any protected call returns `401` `UNAUTHORIZED` → show
-  the "Sign in via the app" state; the extension still works as a plain share
-  target (no AI).
+- `GET /me` → `{ user, usage }` — validate the session and show the wallet.
+- **No valid session:** a protected call returns `401 UNAUTHORIZED` → show
+  "Sign in via the app"; the extension still works as a plain share target.
 
-## DAI-132 (P3-WS-B) — Android Intent Share target · DAI-133 (P3-WS-C) — iOS Share Extension
+## DAI-132 / DAI-133 — Android and iOS share targets
 
-Native receivers (Android `Intent`/`image/*`, iOS `NSExtensionActivationRule`).
-On-device OCR (Decision #2) produces `{ ocr_text, extracted_messages[] }`. No
-backend call until the user triggers analysis (see DAI-134). Empty/garbled OCR
-should be caught client-side, but the backend also rejects it (`422 OCR_FAILED`).
+Native receivers (Android `Intent`/`image/*`, iOS
+`NSExtensionActivationRule`). On-device OCR produces
+`{ ocr_text, extracted_messages[] }`. No backend call until the user explicitly
+triggers analysis. Empty/garbled OCR should be caught client-side, and the
+backend also rejects it (`422 OCR_FAILED`) before charging.
 
-## DAI-134 (P3-WS-D) — Client analyze flow + result UI
+## DAI-134 (P3-WS-D) — Analyze flow + result UI
 
-Single round-trip — **`POST /v1/share/analyze`** (contract: `docs/share-api.md`).
+Single round-trip: **`POST /v1/share/analyze`** (`docs/share-api.md`).
 
 Request:
 ```json
@@ -60,6 +65,7 @@ Request:
   "contact_label": "Alex"
 }
 ```
+
 Response `200`:
 ```json
 {
@@ -67,35 +73,34 @@ Response `200`:
   "summary": "…", "interest_score": 62,
   "suggested_replies": [{ "tone": "Friendly", "text": "…" }],
   "red_flags": [],
-  "usage": { … }
+  "usage": { "wallet": { "currency": "VND", "balance_vnd": 99900 } }
 }
 ```
-- Render `summary` + `interest_score` (0–100) + `red_flags`.
-- `suggested_replies` come back in the **same response** — no separate reply
-  call is needed for the share surface.
-- Tagged `source: "share"` server-side (analytics/quota). The client does **not**
-  send `source`.
-- Append to an existing thread by passing `conversation_id` from a prior call.
-  A conversation keeps only its newest 2 000 messages; older ones are dropped
-  on append, so `analyze` and memory extraction only ever see that window.
-  The `conversation_id` must not be a keyboard-captured conversation
-  (`source: "keyboard"` in `GET /conversations`): that is rejected
-  `400 CONVERSATION_NOT_APPENDABLE` and no quota is used.
 
-## DAI-135 (P3-WS-E) — Quota / error UX
+- Render `summary`, `interest_score` (0–100), `red_flags`, and suggestions.
+- Suggestions are in the **same response**; do not make another reply call.
+- The backend records `source: "share"`; clients do not send `source`.
+- One successful analyze charges the `chat.analyze` SKU (150₫, counted as
+  `screenshot` in usage history). A provider failure refunds the charge.
+- Append to an existing thread by passing a prior `conversation_id`. A
+  conversation keeps its newest 2,000 messages. A keyboard-captured
+  conversation is rejected with `400 CONVERSATION_NOT_APPENDABLE` before any
+  charge.
 
-Drive entirely off the responses above:
+## DAI-135 (P3-WS-E) — Wallet / error UX
 
 | Situation | Backend signal | UX |
 |---|---|---|
-| Over daily limit | `429` `QUOTA_EXCEEDED` (`details.metric`, `details.limit`) | paywall / upgrade prompt |
-| Near/at limit | `usage.screenshots_used` vs `screenshots_limit` | counter, soft warning |
-| Blank/garbled OCR | `422` `OCR_FAILED` | "couldn't read this image" (no quota spent) |
-| Signed out | `401` `UNAUTHORIZED` | "Sign in via the app" |
-| Provider down | `502` | non-blocking "try again" |
+| Balance too low | `402 INSUFFICIENT_BALANCE` with `required_vnd`, `balance_vnd`, `metric` | Explain the balance and open `https://chippi.dainn.online/billing` |
+| Successful action | `usage.wallet.balance_vnd` | Refresh the displayed balance |
+| Blank/garbled OCR | `422 OCR_FAILED` | "Couldn't read this image"; no charge |
+| Signed out | `401 UNAUTHORIZED` | "Sign in via the app" |
+| Provider down | `502` | Non-blocking retry; the charge was refunded |
 
-- The screenshot quota is **shared** with in-app uploads (Free = 5/day) — a
-  shared analyze and an in-app screenshot both decrement the same counter.
+In-app screenshot upload (`POST /screenshots`) is free; analysing it costs the
+same `chat.analyze` price as a share. There are no
+daily limits or tier gates. Clients may retain handling for old servers'
+`QUOTA_EXCEEDED`, but current servers use the wallet error above.
 
 ---
 
@@ -103,10 +108,10 @@ Drive entirely off the responses above:
 
 | Issue | Backend it calls | Status |
 |---|---|---|
-| DAI-131 session bridge | `/auth/login`, `/auth/refresh`, `/me` (WS-3) | ✅ on `main` |
-| DAI-132 / 133 share targets | none until analyze | n/a |
-| DAI-134 analyze flow | `POST /v1/share/analyze` | ✅ on `main` |
-| DAI-135 quota/error UX | error codes + `usage` snapshot | ✅ on `main` |
+| DAI-131 session bridge | `/auth/login`, `/auth/refresh`, `/me` | Implemented |
+| DAI-132 / 133 share targets | none until explicit analyze | Client-side |
+| DAI-134 analyze flow | `POST /v1/share/analyze` | Implemented |
+| DAI-135 wallet/error UX | `INSUFFICIENT_BALANCE` + `usage.wallet` | Implemented |
 
-All Phase-3 endpoints are exercisable keyless (stub LLM/embedding providers) for
-client dev/test. Related contracts: `docs/share-api.md`, `docs/keyboard-api.md`.
+All endpoints are exercisable keyless in local/test (stub providers and wallet
+charging off). Related contracts: `docs/share-api.md`, `docs/billing-api.md`.

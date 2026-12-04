@@ -28,8 +28,8 @@ const list = (values: string[]) => values.map((v) => `'${v}'`).join(', ');
  * (never lose a paid plan to a rollback) and the extra enum values stay,
  * unused; the old metric constraint comes back after deleting the new rows.
  */
-export class PlansAndExtensionUsage1719300000000 implements MigrationInterface {
-  name = 'PlansAndExtensionUsage1719300000000';
+export class PlansAndExtensionUsage1719600000000 implements MigrationInterface {
+  name = 'PlansAndExtensionUsage1719600000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(

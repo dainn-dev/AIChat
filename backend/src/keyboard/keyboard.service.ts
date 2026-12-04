@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiSource } from '../ai/enums/source.enum';
+import { RewriteMode } from '../ai/enums/rewrite-mode.enum';
 import { Tier } from '../common/tiers';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { requestCharge, Sku, totalChars } from '../wallet/price-book';
 import { AuthenticatedUser } from '../auth/jwt-payload';
 import { ConversationsService } from '../conversations/conversations.service';
 import {
@@ -33,9 +35,9 @@ export const PERSIST_TIMEOUT_MS = 1500;
  * Keyboard surface (P4-1 / DAI-136). Thin layer over the AI pipeline that the
  * iOS/Android keyboard extensions consume. Every call:
  *  - is attributed to the authenticated user and tagged `source: keyboard`;
- *  - is metered against the shared per-user daily generation counter (Free=20),
- *    via the reserve→release lifecycle, so a downstream failure refunds the slot;
- *  - returns the live usage snapshot so the keyboard can render remaining quota.
+ *  - charges the price-book price for its operation and text length (counted
+ *    in the `reply` usage history); a downstream failure refunds it;
+ *  - returns the live usage snapshot so the keyboard can show the wallet.
  *
  * `reply` additionally persists the captured conversation for opted-in users
  * (Android Phase 0) — only after a successful generation, best-effort and
@@ -54,10 +56,14 @@ export class KeyboardService {
     dto: KeyboardReplyDto,
   ): Promise<KeyboardReplyResponse> {
     const tier = user.tier;
-    const { replies, stickerTags } = await this.usage.runWithQuota(
+    const { replies, stickerTags } = await this.usage.runWithCharge(
       user.sub,
       tier,
-      UsageMetric.Reply,
+      requestCharge(
+        UsageMetric.Reply,
+        Sku.ReplySuggest,
+        totalChars(...dto.conversation.map((m) => m.content)),
+      ),
       () =>
         this.pipeline.generateRepliesWithStickers(
           {
@@ -74,7 +80,7 @@ export class KeyboardService {
           },
         ),
     );
-    // Reached only on a successful generation: runWithQuota rethrows (after
+    // Reached only on a successful generation: runWithCharge rethrows (after
     // refunding) when the pipeline fails, so nothing is persisted then.
     const [conversationId, usage] = await Promise.all([
       this.persistCapture(user, dto),
@@ -92,7 +98,9 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardRewriteDto,
   ): Promise<KeyboardTextResponse> {
-    return this.runText(user, () =>
+    const sku =
+      dto.mode === RewriteMode.Expand ? Sku.WriteExpand : Sku.WriteEdit;
+    return this.runText(user, sku, dto.text.length, () =>
       this.pipeline.rewrite(
         { text: dto.text, tone: dto.tone, mode: dto.mode, lang: dto.lang },
         this.pipelineContext(user),
@@ -104,7 +112,7 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardProofreadDto,
   ): Promise<KeyboardTextResponse> {
-    return this.runText(user, () =>
+    return this.runText(user, Sku.WriteEdit, dto.text.length, () =>
       this.pipeline.proofread({ text: dto.text }, this.pipelineContext(user)),
     );
   }
@@ -113,7 +121,7 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardSummarizeDto,
   ): Promise<KeyboardTextResponse> {
-    return this.runText(user, () =>
+    return this.runText(user, Sku.TextSummarize, dto.text.length, () =>
       this.pipeline.summarize(
         { text: dto.text, lang: dto.lang },
         this.pipelineContext(user),
@@ -125,7 +133,7 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardComposeDto,
   ): Promise<KeyboardTextResponse> {
-    return this.runText(user, () =>
+    return this.runText(user, Sku.WriteCompose, dto.instruction.length, () =>
       this.pipeline.compose(
         { instruction: dto.instruction, tone: dto.tone, lang: dto.lang },
         this.pipelineContext(user),
@@ -137,7 +145,8 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardChatDto,
   ): Promise<KeyboardTextResponse> {
-    return this.runText(user, () =>
+    const chars = totalChars(...dto.messages.map((m) => m.content));
+    return this.runText(user, Sku.AssistantChat, chars, () =>
       this.pipeline.chat(
         { turns: dto.messages, lang: dto.lang },
         this.pipelineContext(user),
@@ -149,7 +158,7 @@ export class KeyboardService {
     user: AuthenticatedUser,
     dto: KeyboardTranslateDto,
   ): Promise<KeyboardTextResponse> {
-    return this.runText(user, () =>
+    return this.runText(user, Sku.TranslateMessage, dto.text.length, () =>
       this.pipeline.translate(
         {
           text: dto.text,
@@ -164,13 +173,15 @@ export class KeyboardService {
   /** Meters one text-producing call and attaches the live usage snapshot. */
   private async runText(
     user: AuthenticatedUser,
+    sku: Sku,
+    chars: number,
     call: () => Promise<string>,
   ): Promise<KeyboardTextResponse> {
     const tier = user.tier;
-    const text = await this.usage.runWithQuota(
+    const text = await this.usage.runWithCharge(
       user.sub,
       tier,
-      UsageMetric.Reply,
+      requestCharge(UsageMetric.Reply, sku, chars),
       call,
     );
     return { text, usage: await this.snapshot(user.sub, tier) };

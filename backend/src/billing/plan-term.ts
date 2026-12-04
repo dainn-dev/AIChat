@@ -1,9 +1,11 @@
-import type {
-  BillingConfig,
-  BillingPeriod,
-  PaidTier,
-} from '../config/configuration';
+import type { BillingPeriod, PaidTier } from '../config/configuration';
 import { Tier, TIER_ORDER } from '../common/tiers';
+
+/** Historical plan prices used only to interpret legacy prepaid terms. */
+export type LegacyPlanPrices = Record<
+  PaidTier,
+  Record<BillingPeriod, number | null>
+>;
 
 export const PAID_TIERS: readonly PaidTier[] = ['plus', 'pro', 'max'];
 export const BILLING_PERIODS: readonly BillingPeriod[] = ['month', 'year'];
@@ -35,10 +37,7 @@ export function isActivePaid(state: PlanState, now: Date): boolean {
 }
 
 /** A tier's monthly price (the rate time converts at); null when not sold. */
-function monthlyPrice(
-  prices: BillingConfig['prices'],
-  tier: Tier,
-): number | null {
+function monthlyPrice(prices: LegacyPlanPrices, tier: Tier): number | null {
   return isPaidTier(tier) ? prices[tier].month : null;
 }
 
@@ -54,7 +53,7 @@ function monthlyPrice(
 export function planAfterPurchase(
   current: PlanState,
   purchase: { tier: PaidTier; days: number },
-  prices: BillingConfig['prices'],
+  prices: LegacyPlanPrices,
   now: Date,
 ): PlanState & { tier: Tier; expiresAt: Date } {
   let start = now.getTime();

@@ -24,6 +24,7 @@ import java.io.InterruptedIOException
 /** How an API error is shown to the user; shared by the assistant and the chat. */
 internal fun ApiError.toAiFailure(): AiFailure = when (this) {
     is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
+    is ApiError.InsufficientBalance -> AiFailure.BALANCE
     is ApiError.QuotaExceeded -> AiFailure.QUOTA
     is ApiError.Network -> if (cause is InterruptedIOException) AiFailure.TIMEOUT else AiFailure.NETWORK
     else -> AiFailure.SERVER
@@ -62,6 +63,8 @@ enum class AiFailure {
     EMPTY_PROMPT,
     TOO_LONG,
     NOT_SIGNED_IN,
+    BALANCE,
+    /** Legacy quota response from an older server. */
     QUOTA,
     NETWORK,
 

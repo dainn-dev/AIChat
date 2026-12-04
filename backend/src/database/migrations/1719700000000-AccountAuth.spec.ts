@@ -1,7 +1,7 @@
 import { QueryRunner } from 'typeorm';
-import { AccountAuth1719400000000 } from './1719400000000-AccountAuth';
+import { AccountAuth1719700000000 } from './1719700000000-AccountAuth';
 
-describe('AccountAuth1719400000000', () => {
+describe('AccountAuth1719700000000', () => {
   const record = async (direction: 'up' | 'down'): Promise<string[]> => {
     const queries: string[] = [];
     const queryRunner = {
@@ -10,7 +10,7 @@ describe('AccountAuth1719400000000', () => {
         return Promise.resolve();
       }),
     } as unknown as QueryRunner;
-    await new AccountAuth1719400000000()[direction](queryRunner);
+    await new AccountAuth1719700000000()[direction](queryRunner);
     return queries;
   };
 

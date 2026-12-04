@@ -51,14 +51,14 @@ object Payloads {
 
     fun refresh(access: String, refresh: String) = """{"access_token":"$access","refresh_token":"$refresh"}"""
 
-    const val USAGE = """{ "replies_used": 1, "replies_limit": 20, "screenshots_used": 0, "screenshots_limit": 5 }"""
+    const val USAGE = """{ "replies_used": 1, "replies_limit": null, "screenshots_used": 0, "screenshots_limit": null, "wallet": { "currency": "VND", "balance_vnd": 125000 } }"""
 
     const val ME = """{ "user": $USER, "tier": "free", "usage": $USAGE, "settings": { "memory_opt_in": false } }"""
 
     const val REPLY = """{
       "suggestions": [ { "tone": "Flirty", "text": "…" } ],
       "conversation_id": "7b0c4a3e-2f4e-4b8a-9a52-0d6f1f4a9c11",
-      "usage": { "replies_used": 1, "replies_limit": 20, "screenshots_used": 0, "screenshots_limit": 5 }
+      "usage": $USAGE
     }"""
 
     fun replyWithStickerTags(tags: String) = """{

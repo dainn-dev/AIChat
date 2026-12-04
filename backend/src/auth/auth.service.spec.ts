@@ -15,12 +15,13 @@ import { AuthSession } from './entities/auth-session.entity';
 import { User } from './entities/user.entity';
 import { ConversationErasureService } from '../conversations/conversation-erasure.service';
 
-/** Free-tier usage block with zero consumption, the common test default. */
+/** Empty pay-as-you-go usage block, the common test default. */
 const ZERO_FREE_USAGE: UsageSummary = {
   replies_used: 0,
-  replies_limit: 20,
+  replies_limit: null,
   screenshots_used: 0,
-  screenshots_limit: 5,
+  screenshots_limit: null,
+  wallet: { currency: 'VND', balance_vnd: 0 },
   metrics: {} as UsageSummary['metrics'],
 };
 
@@ -268,11 +269,10 @@ describe('AuthService', () => {
     it('reflects the counts UsageService returns', async () => {
       users.findOne.mockResolvedValue(await buildUser());
       usage.getUsageSummary.mockResolvedValue({
+        ...ZERO_FREE_USAGE,
         replies_used: 7,
-        replies_limit: 20,
         screenshots_used: 2,
-        screenshots_limit: 5,
-      } as UsageSummary);
+      });
 
       const res = await service.getMe('user-1');
       expect(res.usage.replies_used).toBe(7);
@@ -281,12 +281,7 @@ describe('AuthService', () => {
 
     it('reports unlimited (null) limits for a Pro user', async () => {
       users.findOne.mockResolvedValue(await buildUser({ tier: Tier.Pro }));
-      usage.getUsageSummary.mockResolvedValue({
-        replies_used: 0,
-        replies_limit: null,
-        screenshots_used: 0,
-        screenshots_limit: null,
-      } as UsageSummary);
+      usage.getUsageSummary.mockResolvedValue(ZERO_FREE_USAGE);
 
       const res = await service.getMe('user-1');
       expect(usage.getUsageSummary).toHaveBeenCalledWith('user-1', Tier.Pro);

@@ -30,6 +30,7 @@ import java.time.format.FormatStyle
 fun apiErrorMessage(error: ApiError): String = when (error) {
     is ApiError.Network -> stringRes(R.string.aichat__error__network)
     is ApiError.Unauthorized -> stringRes(R.string.aichat__error__unauthorized)
+    is ApiError.InsufficientBalance -> stringRes(R.string.aichat__error__balance)
     is ApiError.QuotaExceeded -> if (error.limit != null) {
         stringRes(R.string.aichat__error__quota_with_limit, "limit" to error.limit)
     } else {

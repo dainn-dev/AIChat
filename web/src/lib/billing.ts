@@ -1,10 +1,10 @@
 import "server-only";
-import { api, type PlanPrices } from "./api";
+import { api, type WalletBillingConfig } from "./api";
 
-/** Prices from the backend; null when it cannot be reached (the page still renders). */
-export async function getPlanPrices(): Promise<PlanPrices | null> {
+/** Public wallet prices and top-up boundaries; null if the API is unreachable. */
+export async function getWalletConfig(): Promise<WalletBillingConfig | null> {
   try {
-    return await api<PlanPrices>("/v1/billing/plans");
+    return await api<WalletBillingConfig>("/v1/billing/config");
   } catch {
     return null;
   }

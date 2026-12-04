@@ -1,15 +1,16 @@
-import type { MetricUsage } from '../usage.service';
 import type { UsageMetric } from '../usage.constants';
+import type { MetricUsage } from '../usage.service';
 
-/**
- * The usage block returned by `GET /me` and echoed in AI endpoint responses.
- * A `null` limit means "unlimited"; `0` means the plan does not include it.
- */
+/** Usage history plus the current pay-as-you-go wallet balance. */
 export interface UsageSummary {
+  /** Legacy fields kept so older Android clients continue decoding `/me`. */
   replies_used: number;
-  replies_limit: number | null;
+  replies_limit: null;
   screenshots_used: number;
-  screenshots_limit: number | null;
-  /** Every metered action in its current period (day or month, UTC). */
+  screenshots_limit: null;
+  wallet: {
+    currency: 'VND';
+    balance_vnd: number;
+  };
   metrics: Record<UsageMetric, MetricUsage>;
 }

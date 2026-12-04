@@ -132,7 +132,8 @@ class SerializationTest {
         val response = json.decodeFromString(KeyboardReplyResponse.serializer(), Payloads.REPLY)
         assertEquals(Tone.FLIRTY, response.suggestions.single().tone)
         assertEquals("7b0c4a3e-2f4e-4b8a-9a52-0d6f1f4a9c11", response.conversationId)
-        assertEquals(20, response.usage.repliesLimit)
+        assertNull(response.usage.repliesLimit)
+        assertEquals(125_000L, response.usage.wallet.balanceVnd)
     }
 
     @Test
@@ -148,17 +149,22 @@ class SerializationTest {
     }
 
     @Test
-    fun `decodes me with settings and unlimited pro usage`() {
+    fun `decodes me with wallet usage and preserves legacy response compatibility`() {
         val me = json.decodeFromString(MeResponse.serializer(), Payloads.ME)
         assertEquals(Tier.FREE, me.tier)
         assertFalse(me.settings.memoryOptIn)
         assertEquals("linh@example.com", me.user.email)
+        assertEquals(125_000L, me.usage.wallet.balanceVnd)
+        assertEquals("VND", me.usage.wallet.currency)
+        assertNull(me.usage.repliesLimit)
 
-        val pro = Payloads.ME.replace("\"tier\": \"free\"", "\"tier\": \"pro\"")
-            .replace("\"replies_limit\": 20", "\"replies_limit\": null")
-        val proMe = json.decodeFromString(MeResponse.serializer(), pro)
-        assertEquals(Tier.PRO, proMe.tier)
-        assertNull(proMe.usage.repliesLimit)
+        val legacy = Payloads.ME.replace(
+            Payloads.USAGE,
+            """{ "replies_used": 1, "replies_limit": 20, "screenshots_used": 0, "screenshots_limit": 5 }""",
+        )
+        val legacyMe = json.decodeFromString(MeResponse.serializer(), legacy)
+        assertEquals(20, legacyMe.usage.repliesLimit)
+        assertEquals(0L, legacyMe.usage.wallet.balanceVnd)
     }
 
     @Test

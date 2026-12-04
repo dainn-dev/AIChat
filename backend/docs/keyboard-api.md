@@ -10,18 +10,34 @@
 - **Auth:** every endpoint requires `Authorization: Bearer <access_token>`
   (WS-3). Missing/invalid → `401`.
 - **Source tagging:** every call is recorded `source: "keyboard"` for analytics
-  and quota attribution (clients need not send `source`; the server sets it).
-- **Quota:** metered against the **shared per-user daily counter** (the `reply`
-  metric; Free = 20/day per DAI-118, Pro unlimited). When exhausted → `429`
-  `QUOTA_EXCEEDED`. The slot is reserved→released, so a downstream failure
-  refunds it. Every response carries the live `usage` snapshot.
+  and cost attribution (clients need not send `source`; the server sets it).
+- **Wallet:** every call reserves its price-book SKU charge (see
+  `billing-api.md` → Pricing): `reply` → `reply.suggest` (50₫ + 10₫ / 1,000
+  conversation chars), `rewrite`/`proofread` → `write.edit` (20₫ + 7₫ / 100
+  chars; rewrite mode `expand` → `write.expand`, 20₫ + 10₫ / 100 chars),
+  `translate` → `translate.message` (20₫ + 7₫ / 100 chars), `summarize` →
+  `text.summarize` (40₫ + 8₫ / 1,000 chars), `compose` → `write.compose` (70₫),
+  `chat` → `assistant.chat` (40₫ + 8₫ / 1,000 chars over all turns). All of
+  them count as `reply` in usage history. A downstream/provider failure refunds
+  the exact charge. Insufficient funds → `402 INSUFFICIENT_BALANCE` before
+  provider work. There is no daily quota or tier feature gate. Every response
+  carries the live `usage` snapshot.
 - **Latency:** payloads are intentionally short; keep conversations trimmed.
 - **Errors:** common envelope `{ "error": { "code", "message", "details"? } }`
-  (400 validation, 401 unauthorized, 429 quota, 502 provider unavailable).
+  (400 validation, 401 unauthorized, 402 wallet balance, 502 provider unavailable).
 
-`usage` snapshot shape:
+`usage` snapshot shape (usage counts are historical, not limits):
 ```json
-{ "replies_used": 1, "replies_limit": 20, "screenshots_used": 0, "screenshots_limit": 5 }
+{
+  "replies_used": 1,
+  "replies_limit": null,
+  "screenshots_used": 0,
+  "screenshots_limit": null,
+  "wallet": { "currency": "VND", "balance_vnd": 99950 },
+  "metrics": {
+    "reply": { "used": 1, "limit": null, "period": "day" }
+  }
+}
 ```
 
 ## POST /v1/keyboard/reply
@@ -61,7 +77,7 @@ Response `200`:
   "suggestions": [ { "tone": "Flirty", "text": "…" } ],
   "sticker_tags": ["laugh", "love"],
   "conversation_id": "7b0c4a3e-2f4e-4b8a-9a52-0d6f1f4a9c11",
-  "usage": { "replies_used": 1, "replies_limit": 20, "screenshots_used": 0, "screenshots_limit": 5 }
+  "usage": { "replies_used": 1, "replies_limit": null, "screenshots_used": 0, "screenshots_limit": null, "wallet": { "currency": "VND", "balance_vnd": 99950 } }
 }
 ```
 - `conversation_id` is always present: the stored conversation this capture
@@ -72,7 +88,7 @@ Response `200`:
 - `sticker_tags` is always present: **0–3** sticker tags describing the
   mood/intent of the suggestions, most fitting first, so the keyboard can offer
   matching stickers. They come from the **same** LLM call as `suggestions` (no
-  extra latency or quota). `[]` means "no sticker suggestion" — also returned
+  extra latency or wallet charge). `[]` means "no sticker suggestion" — also returned
   when the model's tags were missing/invalid or the reply output degraded to
   the fallback suggestion. Bad tags never fail the request.
   Tags are only ever from this fixed vocabulary (`STICKER_TAGS` in
@@ -165,7 +181,7 @@ Response `200`:
 ```json
 { "text": "Hello world, I am happy", "usage": { … } }
 ```
-Counts as one reply against the shared daily quota (refunded on failure). If the
+Charges `write.edit` (20₫ + 7₫ / 100 chars; refunded on failure). If the
 model returns nothing usable, the original `text` is returned unchanged.
 
 ## POST /v1/keyboard/summarize
@@ -187,7 +203,7 @@ Response `200`:
 ```json
 { "text": "- Meeting moved to Friday 3pm\n- Bring the signed contract", "usage": { … } }
 ```
-Counts as one reply against the shared daily quota (refunded on failure). If the
+Charges `text.summarize` (40₫ + 8₫ / 1,000 chars; refunded on failure). If the
 model returns nothing usable, the first 280 characters of `text` followed by `…`
 are returned (the text itself when it is 280 characters or fewer).
 
@@ -210,7 +226,7 @@ Response `200`:
 ```json
 { "text": "Dear Mr. Tran, the rent will reach you on Friday. Thank you for your patience.", "usage": { … } }
 ```
-Counts as one reply against the shared daily quota (refunded on failure). If the
+Charges `write.compose` (70₫; refunded on failure). If the
 model returns nothing usable, the `instruction` itself is returned unchanged.
 
 ## POST /v1/keyboard/chat
@@ -229,7 +245,7 @@ Request:
   "lang": "en"
 }
 ```
-- `messages` required, 1-12 turns, oldest first. The last turn must have role `user` (`400` otherwise, no quota spent).
+- `messages` required, 1-12 turns, oldest first. The last turn must have role `user` (`400` otherwise, with no wallet charge).
 - Each turn: `role` is `user` | `assistant`; `content` is 1-2000 characters, no NUL characters.
 - Only the newest turns whose total content fits 12000 characters are sent to the model; the last turn is always kept.
 - `lang` optional, `en` | `vi`. Omitted: answered in the language of the last user message.
@@ -240,8 +256,8 @@ Response `200`:
 { "text": "Thanks so much for the invite! I can't make it this time, but I hope it goes great.", "usage": { … } }
 ```
 Plain text that fits a chat bubble (no markdown headings or tables, about 120
-words unless asked for more). Counts as one reply against the shared daily
-quota (refunded on failure). If the model returns nothing usable, a fixed
+words unless asked for more). Charges `assistant.chat` (40₫ + 8₫ / 1,000 chars over all turns;
+refunded on failure). If the model returns nothing usable, a fixed
 apology is returned (`Sorry, I couldn't answer that. Please try again.` or, for
 `lang: "vi"`, `Xin lỗi, mình chưa trả lời được. Bạn thử lại nhé.`).
 

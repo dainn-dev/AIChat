@@ -11,6 +11,7 @@ import { payosSignature } from '../src/billing/payos/payos.gateway';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 
 const KEY = 'e2e-checksum-key';
+const TOPUP_VND = 100_000;
 
 /** PayOS stand-in: real signature checks, no network. */
 const gateway: PaymentGateway = {
@@ -43,7 +44,7 @@ const event = (orderCode: number, amount: number, key = KEY) => {
   const data = {
     orderCode,
     amount,
-    description: `CP${orderCode}`,
+    description: `CW${orderCode}`,
     reference: `FT${orderCode}`,
     code: '00',
     desc: 'Thành công',
@@ -57,12 +58,11 @@ const event = (orderCode: number, amount: number, key = KEY) => {
   };
 };
 
-/** Phase 4 billing against a migrated Postgres, with the PayOS gateway faked. */
+/** Wallet billing against a migrated Postgres, with the PayOS gateway faked. */
 describe('Billing (e2e)', () => {
   let app: INestApplication;
   let db: DataSource;
   let access: string;
-  let refresh: string;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -88,7 +88,6 @@ describe('Billing (e2e)', () => {
         password: 'password123',
       });
     access = res.body.access_token;
-    refresh = res.body.refresh_token;
   });
 
   afterAll(async () => {
@@ -98,121 +97,152 @@ describe('Billing (e2e)', () => {
   const http = () => request(app.getHttpServer());
   const auth = () => ({ Authorization: `Bearer ${access}` });
 
-  it('lists plans publicly', async () => {
-    const res = await http().get('/v1/billing/plans');
-    expect(res.status).toBe(200);
-    expect(res.body.currency).toBe('VND');
-    expect(res.body.plans).toEqual(
+  it('publishes wallet pricing and keeps the old plans route as an empty compatibility alias', async () => {
+    const config = await http().get('/v1/billing/config').expect(200);
+    expect(config.body).toMatchObject({
+      currency: 'VND',
+      enabled: true,
+      min_topup_vnd: 10_000,
+      max_topup_vnd: 10_000_000,
+      topup_step_vnd: 1_000,
+      price_book_version: '2026-12-04',
+      min_charge_vnd: 10,
+    });
+    expect(config.body.prices).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ tier: 'plus', period: 'month', days: 30 }),
+        {
+          sku: 'translate.message',
+          unit: 'request',
+          base_vnd: 20,
+          per_block_vnd: 7,
+          block_chars: 100,
+        },
+        expect.objectContaining({
+          sku: 'speech.translate',
+          unit: 'second',
+          base_vnd: 3,
+        }),
       ]),
     );
+
+    const legacy = await http().get('/v1/billing/plans').expect(200);
+    expect(legacy.body).toMatchObject({ currency: 'VND', plans: [] });
   });
 
-  it('validates the checkout body and needs a token', async () => {
-    expect(
-      (
-        await http()
-          .post('/v1/billing/checkout')
-          .send({ tier: 'plus', period: 'month' })
-      ).status,
-    ).toBe(401);
-    const bad = await http()
+  it('validates arbitrary top-up amounts and needs a token', async () => {
+    await http()
+      .post('/v1/billing/checkout')
+      .send({ amount: TOPUP_VND })
+      .expect(401);
+
+    const belowMinimum = await http()
       .post('/v1/billing/checkout')
       .set(auth())
-      .send({ tier: 'free', period: 'month' });
-    expect(bad.status).toBe(400);
+      .send({ amount: 9_000 });
+    expect(belowMinimum.status).toBe(400);
+    expect(belowMinimum.body.error.code).toBe('INVALID_TOPUP_AMOUNT');
+
+    const wrongStep = await http()
+      .post('/v1/billing/checkout')
+      .set(auth())
+      .send({ amount: 10_500 });
+    expect(wrongStep.status).toBe(400);
+    expect(wrongStep.body.error.code).toBe('INVALID_TOPUP_AMOUNT');
+
+    await http()
+      .post('/v1/billing/checkout')
+      .set(auth())
+      .send({ amount: TOPUP_VND, tier: 'plus' })
+      .expect(400);
   });
 
   let orderCode: number;
-  let amount: number;
 
-  it('pays a checkout through the signed webhook, once', async () => {
+  it('credits an exact top-up through the signed webhook exactly once', async () => {
     const checkout = await http()
       .post('/v1/billing/checkout')
       .set(auth())
-      .send({ tier: 'plus', period: 'month' });
+      .send({ amount: TOPUP_VND });
     expect(checkout.status).toBe(201);
     orderCode = checkout.body.order_code;
     expect(checkout.body.checkout_url).toBe(`https://pay.test/${orderCode}`);
 
-    // The same checkout again reuses the pending link.
+    // The same payable amount reuses its pending link.
     const again = await http()
       .post('/v1/billing/checkout')
       .set(auth())
-      .send({ tier: 'plus', period: 'month' });
+      .send({ amount: TOPUP_VND });
     expect(again.body.order_code).toBe(orderCode);
 
-    const before = await http().get('/v1/billing').set(auth());
-    amount = before.body.orders[0].amount;
-    expect(before.body).toMatchObject({ tier: 'free', tier_expires_at: null });
+    const before = await http().get('/v1/billing').set(auth()).expect(200);
+    expect(before.body.balance_vnd).toBe(0);
     expect(before.body.orders[0]).toMatchObject({
       order_code: orderCode,
+      amount_vnd: TOPUP_VND,
       status: 'pending',
     });
+    expect(before.body.transactions).toEqual([]);
 
     const forged = await http()
       .post('/v1/billing/payos/webhook')
-      .send(event(orderCode, amount, 'wrong-key'));
+      .send(event(orderCode, TOPUP_VND, 'wrong-key'));
     expect(forged.status).toBe(400);
     expect(forged.body.error.code).toBe('INVALID_SIGNATURE');
 
-    const paid = await http()
-      .post('/v1/billing/payos/webhook')
-      .send(event(orderCode, amount));
-    expect(paid.status).toBe(200);
-    expect(paid.body).toEqual({ success: true });
-
-    const after = await http().get('/v1/billing').set(auth());
-    expect(after.body.tier).toBe('plus');
-    const end = Date.parse(after.body.tier_expires_at);
-    expect(end - Date.now()).toBeGreaterThan(29.9 * 24 * 3600 * 1000);
-    expect(after.body.orders[0]).toMatchObject({
-      status: 'paid',
-      checkout_url: null,
-    });
-
-    // A repeated event changes nothing.
+    // An underpayment is acknowledged to PayOS but cannot mint wallet funds.
     await http()
       .post('/v1/billing/payos/webhook')
-      .send(event(orderCode, amount))
+      .send(event(orderCode, TOPUP_VND - 1_000))
       .expect(200);
-    const repeat = await http().get('/v1/billing').set(auth());
-    expect(repeat.body.tier_expires_at).toBe(after.body.tier_expires_at);
+    expect((await http().get('/v1/billing').set(auth())).body.balance_vnd).toBe(
+      0,
+    );
+
+    await http()
+      .post('/v1/billing/payos/webhook')
+      .send(event(orderCode, TOPUP_VND))
+      .expect(200, { success: true });
+
+    const after = await http().get('/v1/billing').set(auth()).expect(200);
+    expect(after.body.balance_vnd).toBe(TOPUP_VND);
+    expect(after.body.orders[0]).toMatchObject({
+      status: 'paid',
+      amount_vnd: TOPUP_VND,
+      checkout_url: null,
+    });
+    expect(after.body.transactions).toEqual([
+      expect.objectContaining({
+        delta_vnd: TOPUP_VND,
+        balance_after_vnd: TOPUP_VND,
+        reason: 'topup',
+      }),
+    ]);
+
+    // A repeated event changes neither the balance nor the ledger.
+    await http()
+      .post('/v1/billing/payos/webhook')
+      .send(event(orderCode, TOPUP_VND))
+      .expect(200);
+    const repeat = await http().get('/v1/billing').set(auth()).expect(200);
+    expect(repeat.body.balance_vnd).toBe(TOPUP_VND);
+    expect(repeat.body.transactions).toHaveLength(1);
+
+    const me = await http().get('/me').set(auth()).expect(200);
+    expect(me.body.usage.wallet).toEqual({
+      currency: 'VND',
+      balance_vnd: TOPUP_VND,
+    });
+    expect(me.body.usage.replies_limit).toBeNull();
   });
 
   it('acknowledges events for unknown orders (the PayOS test event)', async () => {
     await http()
       .post('/v1/billing/payos/webhook')
-      .send(event(123, 3000))
+      .send(event(123, 3_000))
       .expect(200);
   });
 
-  it('puts the paid tier in refreshed tokens and lapses it after the end date', async () => {
-    const rotated = await http()
-      .post('/auth/refresh')
-      .send({ refresh_token: refresh });
-    expect(rotated.status).toBe(200);
-    const claims = JSON.parse(
-      Buffer.from(
-        rotated.body.access_token.split('.')[1],
-        'base64url',
-      ).toString(),
-    );
-    expect(claims.tier).toBe('plus');
-    access = rotated.body.access_token;
-
-    const me = await http().get('/me').set(auth());
-    await db.query(
-      `UPDATE users SET tier_expires_at = now() - interval '1 minute' WHERE id = $1`,
-      [me.body.user.id],
-    );
-    const lapsed = await http().get('/me').set(auth());
-    expect(lapsed.body.tier).toBe('free');
-    expect(lapsed.body.user.tier_expires_at).toBeNull();
-  });
-
-  it('keeps the payment record when the account is deleted', async () => {
+  it('keeps the top-up order when the account is deleted', async () => {
     const me = await http().get('/me').set(auth());
     await http()
       .delete('/me')
@@ -220,9 +250,13 @@ describe('Billing (e2e)', () => {
       .send({ confirm_email: me.body.user.email, password: 'password123' })
       .expect(204);
     const [row] = await db.query(
-      `SELECT user_id, status FROM payment_orders WHERE order_code = $1`,
+      `SELECT user_id, status, amount_vnd FROM wallet_topup_orders WHERE order_code = $1`,
       [orderCode],
     );
-    expect(row).toEqual({ user_id: null, status: 'paid' });
+    expect(row).toEqual({
+      user_id: null,
+      status: 'paid',
+      amount_vnd: TOPUP_VND,
+    });
   });
 });

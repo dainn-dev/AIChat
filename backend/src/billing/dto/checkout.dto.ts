@@ -1,11 +1,8 @@
-import { IsIn } from 'class-validator';
-import type { BillingPeriod, PaidTier } from '../../config/configuration';
-import { BILLING_PERIODS, PAID_TIERS } from '../plan-term';
+import { IsInt, Min } from 'class-validator';
 
+/** The requested VND amount; server-configured min/max/step are checked later. */
 export class CheckoutDto {
-  @IsIn(PAID_TIERS)
-  tier: PaidTier;
-
-  @IsIn(BILLING_PERIODS)
-  period: BillingPeriod;
+  @IsInt()
+  @Min(1)
+  amount: number;
 }

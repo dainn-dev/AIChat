@@ -11,14 +11,16 @@ export const SttClose = {
   Unauthorized: 4001,
   StartTimeout: 4008,
   TooManyStreams: 4009,
-  SpendCap: 4402,
+  InsufficientBalance: 4402,
+  /** @deprecated Wallet billing no longer has a monthly quota. */
   QuotaExceeded: 4429,
   Unavailable: 4502,
 } as const;
 
 export type SttServerEvent =
   /**
-   * The stream is open; send audio. `remaining_seconds: null` = unlimited.
+   * The stream is open; send audio. `remaining_seconds` is null under wallet
+   * billing (there is no monthly plan quota).
    * `translation_mode`: `running` = originals arrive in pieces and
    * translations as running text without `ref`; `by_ref` = each original is
    * a whole utterance, translated later under its `ref`.

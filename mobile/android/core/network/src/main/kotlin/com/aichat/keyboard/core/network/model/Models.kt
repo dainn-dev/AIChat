@@ -101,13 +101,21 @@ object Tier {
 // Me (/me, /me/settings)
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Daily usage snapshot. A null `*_limit` means unlimited (Pro). */
+/** Current prepaid wallet balance. Defaults to zero for older backend responses. */
+@Serializable
+data class WalletBalance(
+    val currency: String = "VND",
+    @SerialName("balance_vnd") val balanceVnd: Long = 0,
+)
+
+/** Usage history. Legacy null limits remain for old Android decoder compatibility. */
 @Serializable
 data class Usage(
     @SerialName("replies_used") val repliesUsed: Int,
     @SerialName("replies_limit") val repliesLimit: Int? = null,
     @SerialName("screenshots_used") val screenshotsUsed: Int,
     @SerialName("screenshots_limit") val screenshotsLimit: Int? = null,
+    val wallet: WalletBalance = WalletBalance(),
 )
 
 @Serializable

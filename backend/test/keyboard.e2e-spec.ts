@@ -6,8 +6,8 @@ import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter
 
 /**
  * End-to-end QA of the keyboard backend contract (P4-1 / DAI-136). Verifies the
- * three endpoints work over the pipeline, require auth, and are metered against
- * the shared per-user daily counter (each call increments `replies_used`).
+ * three endpoints work over the pipeline, require auth, and are metered into
+ * per-user usage history (each call increments `replies_used`).
  */
 describe('Keyboard contract P4-1 (e2e)', () => {
   let app: INestApplication;
@@ -71,9 +71,10 @@ describe('Keyboard contract P4-1 (e2e)', () => {
     expect(res.body.sticker_tags).toEqual(['great', 'yes']);
     // Not opted into memory (default) → nothing persisted (Android Phase 0).
     expect(res.body.conversation_id).toBeNull();
-    // Metered against the shared per-user reply counter.
+    // Usage is historical; wallet billing has no periodic quota.
     expect(res.body.usage.replies_used).toBe(1);
-    expect(res.body.usage.replies_limit).toBe(20);
+    expect(res.body.usage.replies_limit).toBeNull();
+    expect(res.body.usage.wallet).toEqual({ currency: 'VND', balance_vnd: 0 });
   });
 
   it('POST /v1/keyboard/rewrite returns rewritten text + usage', async () => {

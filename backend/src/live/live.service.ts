@@ -5,9 +5,9 @@ import {
 } from '../ai/pipeline/ai-pipeline.service';
 import { AiRequestType, AiSource } from '../ai/enums/source.enum';
 import { AuthenticatedUser } from '../auth/jwt-payload';
-import { assertFeature, Feature } from '../common/plans';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { requestCharge, Sku, totalChars } from '../wallet/price-book';
 import {
   LiveHintsDto,
   LiveReviewDto,
@@ -58,9 +58,10 @@ class SilentHint extends Error {}
  * reading. Prompts and models live here, so the extension holds no provider
  * URL, model or key. Nothing sent is stored.
  *
- * Metering: subtitles are not counted (they follow the user's speech
- * minutes) but are bounded by the daily spend cap; summary spends one
- * `assist`; copilot calls one `copilot`; screen reading one `vision`.
+ * Metering (price book, `src/wallet/price-book.ts`): a subtitle line is a flat
+ * price; summary, suggest and hints are priced by the characters sent; review
+ * and screen reading are flat. Usage history counts `assist`, `copilot` and
+ * `vision` as before.
  */
 @Injectable()
 export class LiveService {
@@ -73,19 +74,24 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveTranslateDto,
   ): Promise<LiveTextResponse> {
-    await this.usage.assertUnderSpendCap(user.sub, user.tier);
-    const raw = await this.pipeline.completeText(
-      subtitlePrompt(
-        dto.text,
-        { from: dto.from, to: dto.to, twoWay: dto.two_way },
-        dto.terms,
-      ),
-      AiRequestType.Translate,
-      this.context(user),
-      {
-        maxOutputTokens: Math.min(2000, 400 + dto.text.length * 2),
-        temperature: 0.2,
-      },
+    const raw = await this.usage.runWithCharge(
+      user.sub,
+      user.tier,
+      requestCharge(UsageMetric.Assist, Sku.LiveSubtitleLine),
+      () =>
+        this.pipeline.completeText(
+          subtitlePrompt(
+            dto.text,
+            { from: dto.from, to: dto.to, twoWay: dto.two_way },
+            dto.terms,
+          ),
+          AiRequestType.Translate,
+          this.context(user),
+          {
+            maxOutputTokens: Math.min(2000, 400 + dto.text.length * 2),
+            temperature: 0.2,
+          },
+        ),
     );
     return { text: cleanTranslation(raw) };
   }
@@ -94,10 +100,10 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveSummaryDto,
   ): Promise<LiveTextWithUsage> {
-    const text = await this.usage.runWithQuota(
+    const text = await this.usage.runWithCharge(
       user.sub,
       user.tier,
-      UsageMetric.Assist,
+      requestCharge(UsageMetric.Assist, Sku.LiveSummary, dto.dialogue.length),
       async () => {
         const ask = async (prompt: ReturnType<typeof summaryPrompt>) =>
           stripThinking(
@@ -135,11 +141,10 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveReviewDto,
   ): Promise<LiveReviewResponse> {
-    assertFeature(user.tier, Feature.Copilot);
-    const review = await this.usage.runWithQuota(
+    const review = await this.usage.runWithCharge(
       user.sub,
       user.tier,
-      UsageMetric.Copilot,
+      requestCharge(UsageMetric.Copilot, Sku.LiveReview),
       async () => {
         const raw = await this.pipeline.completeText(
           reviewPrompt(dto.preset, {
@@ -166,11 +171,14 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveSuggestDto,
   ): Promise<LiveSuggestResponse> {
-    assertFeature(user.tier, Feature.Copilot);
-    const suggestions = await this.usage.runWithQuota(
+    const suggestions = await this.usage.runWithCharge(
       user.sub,
       user.tier,
-      UsageMetric.Copilot,
+      requestCharge(
+        UsageMetric.Copilot,
+        Sku.LiveSuggest,
+        totalChars(dto.question, dto.recent, dto.context, dto.draft),
+      ),
       async () => {
         const raw = await this.pipeline.completeText(
           suggestPrompt(dto.preset, langs(dto), {
@@ -205,12 +213,15 @@ export class LiveService {
     dto: LiveHintsDto,
     sink: HintSink,
   ): Promise<{ silent: boolean }> {
-    assertFeature(user.tier, Feature.Copilot);
     try {
-      await this.usage.runWithQuota(
+      await this.usage.runWithCharge(
         user.sub,
         user.tier,
-        UsageMetric.Copilot,
+        requestCharge(
+          UsageMetric.Copilot,
+          Sku.LiveHints,
+          totalChars(dto.question, dto.recent, dto.context),
+        ),
         async () => {
           // Held back while the text could still spell the silence token.
           const gate = new SilenceGate(sink);
@@ -241,11 +252,10 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveVisionDto,
   ): Promise<LiveTextWithUsage> {
-    assertFeature(user.tier, Feature.Vision);
-    const text = await this.usage.runWithQuota(
+    const text = await this.usage.runWithCharge(
       user.sub,
       user.tier,
-      UsageMetric.Vision,
+      requestCharge(UsageMetric.Vision, Sku.LiveVision),
       async () => {
         const raw = stripThinking(
           await this.pipeline.completeText(

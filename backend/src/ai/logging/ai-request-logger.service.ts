@@ -110,7 +110,8 @@ export class AiRequestLogger {
 
     await this.persist(record);
 
-    // Feeds the daily spend cap (`UsageService.assertUnderSpendCap`).
+    // Internal provider-cost accounting only; the customer is charged by the
+    // wallet at reservation time (`UsageService.runWithCharge`).
     const cost = this.costMicroUsd(record);
     const usage = cost > 0 && record.userId ? this.spendRecorder() : null;
     if (usage && record.userId) {

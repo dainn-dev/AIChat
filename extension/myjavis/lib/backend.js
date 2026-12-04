@@ -4,7 +4,7 @@
 // other context asks it for an access token.
 
 import { API_URL, PORTAL_URL } from './config.js';
-import { SseParser } from '../llm/client.js';
+import { SseParser } from './sse.js';
 
 export const BILLING_URL = `${PORTAL_URL}/billing`;
 export const CONNECT_URL = `${PORTAL_URL}/connect-extension`;
@@ -12,13 +12,12 @@ export const ACCOUNT_URL = `${PORTAL_URL}/account`;
 export const STT_URL = `${API_URL.replace(/^http/, 'ws')}/v1/stt/stream`;
 
 const TIMEOUT_MS = 60_000;
-const PLAN_NAMES = { free: 'Free', plus: 'Plus', pro: 'Pro', max: 'Max' };
 const METRICS = {
-    assist: 'your assists',
-    copilot: 'your copilot calls',
-    vision: 'your screen reads',
-    stt_seconds: 'your live subtitle minutes',
-    reply: 'your replies',
+    assist: 'assist',
+    copilot: 'copilot request',
+    vision: 'screen read',
+    stt_seconds: 'second of live speech',
+    reply: 'reply',
 };
 
 /** The words shown to the user for a service error code. */
@@ -27,15 +26,17 @@ export function friendlyMessage(code, message = '', details = {}) {
         case 'NOT_SIGNED_IN':
         case 'UNAUTHORIZED':
             return 'Sign in to Chippi first: click the Chippi Assistant icon, then Sign in.';
-        case 'UPGRADE_REQUIRED':
-            return `This needs the ${PLAN_NAMES[details?.required_tier] || 'a paid'} plan. Upgrade at ${BILLING_URL}`;
-        case 'QUOTA_EXCEEDED': {
-            const what = METRICS[details?.metric] || 'your allowance';
-            const when = details?.scope === 'monthly' ? 'this month' : 'today';
-            return `You have used ${what} for ${when}. Upgrade for more at ${BILLING_URL}`;
+        case 'INSUFFICIENT_BALANCE': {
+            const what = METRICS[details?.metric];
+            const cost = Number(details?.required_vnd);
+            const need = Number.isFinite(cost) ? ` This request needs ${cost.toLocaleString('vi-VN')}₫.` : '';
+            return `Your Chippi wallet balance is too low${what ? ` for this ${what}` : ''}.${need} Add funds at ${BILLING_URL}`;
         }
+        // Compatibility with a server version from before wallet billing.
+        case 'UPGRADE_REQUIRED':
+        case 'QUOTA_EXCEEDED':
         case 'SPEND_CAP_EXCEEDED':
-            return 'You reached today\'s usage cap. It resets at midnight UTC.';
+            return `This action is unavailable. Check your wallet at ${BILLING_URL}`;
         case 'AI_BAD_OUTPUT':
             return 'The AI gave no usable answer. Try again.';
         case 'UPSTREAM_ERROR':
@@ -86,9 +87,16 @@ export async function accessToken({ force = false } = {}) {
     return token;
 }
 
-/** `{ signedIn, email, tier, ownKeys }`; `ownKeys`: use the user's own keys (Max plan). */
-export function accountInfo() {
-    return local ? local.account() : askSw('account');
+/** `{ signedIn, email, tier, wallet }`. */
+export async function accountInfo() {
+    const account = local ? await local.account() : await askSw('account');
+    if (!account?.signedIn) return { ...account, wallet: null };
+    try {
+        const me = await api('/me');
+        return { ...account, wallet: me?.usage?.wallet ?? null };
+    } catch {
+        return { ...account, wallet: null };
+    }
 }
 
 // ── HTTP ─────────────────────────────────────────────────────
@@ -179,12 +187,8 @@ export function copilotBody(preset, s, { question, recent, context, draft }) {
     };
 }
 
-/** Plans that include a feature (backend src/common/plans.ts). */
-const FEATURE_TIERS = { copilot: ['plus', 'pro', 'max'], vision: ['plus', 'pro', 'max'], auto_translate: ['plus', 'pro', 'max'] };
-export const planHas = (tier, feature) => FEATURE_TIERS[feature]?.includes(tier) ?? false;
-
-/** Settings plus how this run reaches the AI: `mode` is `own` (Max keys) or `service`. */
+/** Settings plus the sign-in state; every AI and speech call uses the Chippi service. */
 export async function runtimeSettings(loadSettings) {
     const [s, account] = await Promise.all([loadSettings(), accountInfo()]);
-    return { ...s, mode: account.ownKeys ? 'own' : 'service', tier: account.tier || null, signedIn: account.signedIn };
+    return { ...s, tier: account.tier || null, signedIn: account.signedIn };
 }

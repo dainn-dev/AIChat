@@ -62,10 +62,16 @@
 
     <!-- Account screen -->
     <string name="aichat__account__email">Email</string>
+    <!-- Legacy plan strings stay for compatibility with old screenshots/tests. -->
     <string name="aichat__account__tier">Plan</string>
     <string name="aichat__account__tier_free">Free</string>
     <string name="aichat__account__tier_pro">Pro</string>
-    <string name="aichat__account__usage_title">Today\'s usage</string>
+    <string name="aichat__wallet__balance">Wallet balance</string>
+    <string name="aichat__wallet__amount_vnd">{amount} ₫</string>
+    <string name="aichat__wallet__top_up">Add funds</string>
+    <string name="aichat__account__usage_title">Today\'s activity</string>
+    <string name="aichat__account__usage_replies_history">AI replies: {used}</string>
+    <string name="aichat__account__usage_screenshots_history">Screenshots: {used}</string>
     <string name="aichat__account__usage_replies">AI replies: {used} / {limit}</string>
     <string name="aichat__account__usage_replies_unlimited">AI replies: {used} (unlimited)</string>
     <string name="aichat__account__usage_screenshots">Screenshots: {used} / {limit}</string>
@@ -126,6 +132,7 @@
     <string name="aichat__action__retry">Try again</string>
     <string name="aichat__error__network">Cannot reach the AIChat server. Check your connection and try again.</string>
     <string name="aichat__error__unauthorized">Your session has expired. Please sign in again.</string>
+    <string name="aichat__error__balance">Your wallet balance is too low. Add funds to continue.</string>
     <string name="aichat__error__quota">You have reached today\'s limit.</string>
     <string name="aichat__error__quota_with_limit">You have used all {limit} of today\'s AI replies.</string>
     <string name="aichat__error__upstream">The AI service is busy. Try again in a moment.</string>
@@ -223,6 +230,7 @@
     <string name="aichat__ai__error_empty">Type something first</string>
     <string name="aichat__ai__error_too_long">Text is too long (at most 2000 characters)</string>
     <string name="aichat__ai__error_not_signed_in">Sign in to AIChat to use AI</string>
+    <string name="aichat__ai__error_balance">Wallet balance is too low. Add funds to continue</string>
     <string name="aichat__ai__error_quota">You have used today\'s AI limit</string>
     <string name="aichat__ai__error_network">No internet connection</string>
     <string name="aichat__ai__error_timeout">AI took too long, try again</string>
@@ -255,6 +263,7 @@
     <string name="aichat__share__copied">Copied</string>
     <string name="aichat__share__error_not_signed_in">Sign in to AIChat to get reply suggestions.</string>
     <string name="aichat__share__sign_in">Sign in</string>
+    <string name="aichat__share__error_balance">Your wallet balance is too low. Add funds to continue.</string>
     <string name="aichat__share__error_quota">You have used today\'s AI limit. Try again tomorrow.</string>
     <string name="aichat__share__error_network">No internet connection.</string>
     <string name="aichat__share__error_timeout">AI took too long. Try again.</string>

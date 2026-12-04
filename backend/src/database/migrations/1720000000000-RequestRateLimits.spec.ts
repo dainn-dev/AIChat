@@ -1,7 +1,7 @@
 import { QueryRunner } from 'typeorm';
-import { RequestRateLimits1719600000000 } from './1719600000000-RequestRateLimits';
+import { RequestRateLimits1720000000000 } from './1720000000000-RequestRateLimits';
 
-describe('RequestRateLimits1719600000000', () => {
+describe('RequestRateLimits1720000000000', () => {
   const record = async (direction: 'up' | 'down'): Promise<string> => {
     const queries: string[] = [];
     const queryRunner = {
@@ -10,7 +10,7 @@ describe('RequestRateLimits1719600000000', () => {
         return Promise.resolve();
       }),
     } as unknown as QueryRunner;
-    await new RequestRateLimits1719600000000()[direction](queryRunner);
+    await new RequestRateLimits1720000000000()[direction](queryRunner);
     return queries.join('\n');
   };
 

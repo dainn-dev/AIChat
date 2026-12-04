@@ -10,13 +10,16 @@
 - **Base URL:** the API host (local dev: `http://localhost:3000`).
 - **Auth:** all AI calls require `Authorization: Bearer <access_token>`.
 - **Source tagging:** keyboard calls are recorded `source: "keyboard"`
-  server-side (analytics + quota). Clients do **not** send `source`.
-- **Quota:** metered against the **shared per-user daily reply counter**
-  (Free = 20/day; Pro unlimited) — reply, rewrite, and translate all draw on it.
-  Over quota → `429` `QUOTA_EXCEEDED`. Every response carries the live `usage`.
+  server-side (analytics + cost attribution). Clients do **not** send `source`.
+- **Wallet:** each call reserves its price-book SKU charge (`reply.suggest`,
+  `write.edit`/`write.expand`, `translate.message`, …; prices scale with input
+  length, see `keyboard-api.md` and `billing-api.md`). Provider failures refund
+  it. Insufficient balance → `402
+  INSUFFICIENT_BALANCE` before provider work. Every response carries live
+  `usage`, including `usage.wallet.balance_vnd`; there is no daily quota.
 - **Error envelope (all endpoints):**
   `{ "error": { "code", "message", "details"? } }` — handle `UNAUTHORIZED` (401),
-  validation (400), `QUOTA_EXCEEDED` (429), provider failure `502`.
+  validation (400), `INSUFFICIENT_BALANCE` (402), provider failure (502).
 - **Tones:** `Friendly | Funny | Flirty | Professional | Mature`.
 - **Latency:** keep payloads short (trim the conversation) for near-instant UX.
 
@@ -35,8 +38,9 @@ new backend.
   - `refresh_token` (opaque, ~30d).
 - `POST /auth/refresh { refresh_token }` → rotated `{ access_token, refresh_token }`
   (old refresh token is revoked — persist the new one).
-- `GET /me` → `{ user, tier, usage, settings }` — validate session + seed the
-  quota/tier UI. `settings.memory_opt_in` drives the "Remember my chats" toggle;
+- `GET /me` → `{ user, tier, usage, settings }` — validate the session and show
+  `usage.wallet.balance_vnd`. Treat `tier` as legacy compatibility only.
+  `settings.memory_opt_in` drives the "Remember my chats" toggle;
   `settings.training_opt_in` drives the model-training consent toggle
   (`docs/model-training.md`).
 - `PATCH /me/settings { "memory_opt_in": true|false }` → `{ settings, deleted? }`
@@ -114,10 +118,13 @@ iOS additionally requires **"Allow Full Access"** before any network call.
   | State | Backend signal |
   |---|---|
   | loading + cancel | request in flight (client-side abort) |
-  | non-blocking error | `502` (provider) / network error |
+  | non-blocking error | `502` (provider) / network error; failed work is refunded |
   | empty/stale clipboard | none — gated client-side, no call |
-  | quota / upgrade | `429` `QUOTA_EXCEEDED` (+ `details.limit`) and `usage.replies_used`/`replies_limit` |
+  | wallet too low | `402` `INSUFFICIENT_BALANCE` (`required_vnd`, `balance_vnd`, `metric`); offer top-up at the portal |
   | signed-out | `401` `UNAUTHORIZED` |
+
+  Usage fields `*_used` are historical counts; `*_limit` remains `null` for
+  compatibility and must not drive a paywall or upgrade prompt.
 
 - **QA matrix:** verify clipboard read + text insertion across Instagram,
   Messenger, Telegram, WhatsApp, Zalo on both platforms (client/QA concern; the
@@ -132,7 +139,7 @@ iOS additionally requires **"Allow Full Access"** before any network call.
 | DAI-136 P4-1 contract | `/v1/keyboard/{reply,rewrite,translate}` | ✅ on `main` (Done) |
 | DAI-137 session bridge | `/auth/login`, `/auth/refresh`, `/me` (WS-3) | ✅ on `main` |
 | DAI-138 / 139 IME + ext | the three `/v1/keyboard` endpoints | ✅ on `main` |
-| DAI-140 analytics/UX/QA | PostHog `ai_request` (server-side) + error/`usage` contract | ✅ on `main` |
+| DAI-140 analytics/UX/QA | PostHog `ai_request` + wallet error/`usage` contract | Implemented |
 | Android Phase 0 | `lang`, `contact_label`, `remember`, `conversation_id`; `PATCH /me/settings`; `GET /conversations`; `DELETE /conversations/:id` | branch `feat/backend-phase0` |
 | Android stickers | `sticker_tags` on `/v1/keyboard/reply` | branch `feat/stickers-backend` |
 

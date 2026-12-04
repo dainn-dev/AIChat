@@ -16,6 +16,7 @@ import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { Tier } from '../common/tiers';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { requestCharge, Sku } from '../wallet/price-book';
 import { MEMORY_EXTRACTION_QUEUE, MemoryQueue } from '../memory/memory-queue';
 import { enforceMessageRetention } from '../conversations/message-retention';
 import { CreateScreenshotDto } from './dto/create-screenshot.dto';
@@ -31,10 +32,9 @@ import { OcrFailedException } from './exceptions/ocr-failed.exception';
  * Per epic Decision #2 the OCR runs on-device (ML Kit); the server only
  * validates and persists the client-supplied `{ocr_text, extracted_messages}`,
  * and per the retention policy it stores **no raw image** (`s3_key` stays
- * NULL). Ingestion is metered against the daily screenshot quota through
- * {@link UsageService}'s reserve→release lifecycle, so the counter advances
- * only on a successful store (AC-O1) and never on the OCR-failure path (AC-O2)
- * or once the limit is reached (AC-O3).
+ * NULL). Ingestion is free (no AI provider is called). The AI analysis is
+ * charged one `chat.analyze` through {@link UsageService}'s reserve→release
+ * lifecycle, so a provider failure refunds it.
  */
 @Injectable()
 export class ScreenshotsService {
@@ -52,7 +52,8 @@ export class ScreenshotsService {
   ) {}
 
   /**
-   * `POST /screenshots` — persist an OCR'd conversation, metered by quota.
+   * `POST /screenshots` — persist an OCR'd conversation. Free: OCR runs on the
+   * device and nothing calls an AI provider; the analysis is what is charged.
    * `source` records the creating surface on a NEW conversation (`ocr` by
    * default; the Share-Menu surface passes `share`) — Android Phase 0.
    */
@@ -66,25 +67,23 @@ export class ScreenshotsService {
     const ocrText = dto.ocr_text.trim();
 
     // AC-O2 — OCR-failure path. A blank/garbled image yields no usable text or
-    // messages; reject before reserving quota so the counter never moves.
+    // messages; reject before storing anything.
     if (ocrText.length === 0 || messages.length === 0) {
       throw new OcrFailedException();
     }
 
-    // Don't bill a request that is going to 404 on an unowned conversation.
+    // Reject an unowned conversation before writing anything.
     if (dto.conversation_id) {
       await this.assertConversationOwned(dto.conversation_id, userId);
     }
 
     const usageTier = tier;
-
-    // Reserve a screenshot slot, then persist; the reservation is released
-    // (refunded) automatically if the transaction throws.
-    const { screenshotId, conversationId } = await this.usage.runWithQuota(
+    const { screenshotId, conversationId } = await this.persist(
       userId,
-      usageTier,
-      UsageMetric.Screenshot,
-      () => this.persist(userId, dto, ocrText, messages, source),
+      dto,
+      ocrText,
+      messages,
+      source,
     );
 
     // Off-path memory extraction (MS-4): the conversation was created/updated,
@@ -135,15 +134,21 @@ export class ScreenshotsService {
       });
     }
 
-    // Analysis is not separately metered — the screenshot was already counted
-    // at upload — so this mirrors `/ai/analyze` plus the live usage snapshot.
-    const analysis = await this.pipeline.analyze(
-      { messages },
-      {
-        source,
-        userId,
-        conversationId: conversationId ?? undefined,
-      },
+    // The analysis is the charged step (one `chat.analyze`, counted in the
+    // `screenshot` usage history); a provider failure refunds it.
+    const analysis = await this.usage.runWithCharge(
+      userId,
+      tier,
+      requestCharge(UsageMetric.Screenshot, Sku.ChatAnalyze),
+      () =>
+        this.pipeline.analyze(
+          { messages },
+          {
+            source,
+            userId,
+            conversationId: conversationId ?? undefined,
+          },
+        ),
     );
     return {
       ...analysis,
@@ -153,14 +158,12 @@ export class ScreenshotsService {
 
   /**
    * Persist conversation (new or appended), messages, and the screenshot row in
-   * a single transaction so a partial failure leaves nothing behind (and lets
-   * the quota reservation be cleanly refunded).
+   * a single transaction so a partial failure leaves nothing behind.
    *
    * Appending to an existing conversation first locks it `FOR UPDATE` (the
    * same lock erasure takes), so concurrent appends compute `position`
    * one after another, and an append can never land in a conversation erased
-   * after the pre-quota ownership check (that case is a 404 and the quota is
-   * refunded). After the insert, the rolling retention cap
+   * after the ownership pre-check (that case is a 404). After the insert, the rolling retention cap
    * (`MAX_STORED_MESSAGES_PER_CONVERSATION`) drops the oldest messages, in
    * the same transaction, exactly as for keyboard captures.
    */

@@ -72,16 +72,24 @@ export interface Tokens {
 
 export interface MetricUsage {
   used: number;
-  limit: number | null;
+  limit: null;
   period: "day" | "month";
 }
 
 export type Metric = "reply" | "screenshot" | "assist" | "copilot" | "vision" | "stt_seconds" | "tts_chars";
 
+export interface WalletBalance {
+  currency: "VND";
+  balance_vnd: number;
+}
+
 export interface Me {
   user: PublicUser;
   tier: Tier;
-  usage: { metrics: Partial<Record<Metric, MetricUsage>> };
+  usage: {
+    wallet: WalletBalance;
+    metrics: Partial<Record<Metric, MetricUsage>>;
+  };
   settings: { memory_opt_in: boolean; training_opt_in: boolean };
 }
 
@@ -92,41 +100,74 @@ export interface SessionView {
   expires_at: string;
 }
 
-export type PaidTier = Exclude<Tier, "free">;
-export type BillingPeriod = "month" | "year";
+/** A priced operation (backend `src/wallet/price-book.ts`). */
+export type Sku =
+  | "translate.message"
+  | "write.edit"
+  | "write.expand"
+  | "write.compose"
+  | "reply.suggest"
+  | "assistant.chat"
+  | "text.summarize"
+  | "chat.analyze"
+  | "live.subtitle_line"
+  | "live.summary"
+  | "live.suggest"
+  | "live.hints"
+  | "live.review"
+  | "live.vision"
+  | "speech.transcribe"
+  | "speech.translate";
 
-export interface PlanPrice {
-  tier: PaidTier;
-  period: BillingPeriod;
-  days: number;
-  /** VND. */
-  amount: number;
+export interface WalletPrice {
+  sku: Sku;
+  /** `request`: one charge per call; `second`: per second of audio. */
+  unit: "request" | "second";
+  base_vnd: number;
+  /** Added per started block of `block_chars` characters; 0 = flat. */
+  per_block_vnd: number;
+  block_chars: number;
 }
 
-export interface PlanPrices {
+export interface WalletBillingConfig {
   currency: "VND";
-  /** False when payments are switched off on the server. */
   enabled: boolean;
-  plans: PlanPrice[];
+  min_topup_vnd: number;
+  max_topup_vnd: number;
+  topup_step_vnd: number;
+  price_book_version: string;
+  min_charge_vnd: number;
+  prices: WalletPrice[];
 }
 
 export type OrderStatus = "pending" | "paid" | "cancelled" | "expired";
 
 export interface Order {
   order_code: number;
-  tier: PaidTier;
-  period: BillingPeriod;
-  days: number;
-  amount: number;
+  amount_vnd: number;
   status: OrderStatus;
   created_at: string;
   paid_at: string | null;
-  plan_expires_at: string | null;
   checkout_url: string | null;
 }
 
-export interface BillingOverview {
-  tier: Tier;
-  tier_expires_at: string | null;
+export type WalletLedgerReason = "topup" | "charge" | "refund" | "admin" | "migration";
+
+export interface WalletLedgerEntry {
+  id: string;
+  delta_vnd: number;
+  balance_after_vnd: number;
+  reason: WalletLedgerReason;
+  sku: Sku | null;
+  metric: Metric | null;
+  units: number | null;
+  order_code: number | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface BillingOverview extends WalletBillingConfig {
+  balance_vnd: number;
   orders: Order[];
+  transactions: WalletLedgerEntry[];
 }

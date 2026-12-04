@@ -12,6 +12,7 @@ import { ConversationsController } from '../src/conversations/conversations.cont
 import { ConversationsService } from '../src/conversations/conversations.service';
 import { KeyboardController } from '../src/keyboard/keyboard.controller';
 import { KeyboardService } from '../src/keyboard/keyboard.service';
+import { RateLimitService } from '../src/rate-limit/rate-limit.service';
 
 /**
  * Android Phase 0 HTTP contract — NO database. Real controllers, real
@@ -48,6 +49,17 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
         { provide: AuthService, useValue: auth },
         { provide: AccountService, useValue: {} },
         { provide: ConversationsService, useValue: conversations },
+        {
+          provide: RateLimitService,
+          useValue: {
+            consume: jest.fn(async (policy: { limit: number }) => ({
+              allowed: true,
+              limit: policy.limit,
+              remaining: policy.limit - 1,
+              resetAt: new Date(Date.now() + 60_000),
+            })),
+          },
+        },
       ],
     }).compile();
 
@@ -78,7 +90,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
   });
 
   beforeEach(() => {
-    jest.resetAllMocks();
+    jest.clearAllMocks();
     keyboard.reply.mockResolvedValue({
       suggestions: [{ tone: 'Friendly', text: 'ok nhé' }],
       sticker_tags: ['ok', 'thanks'],

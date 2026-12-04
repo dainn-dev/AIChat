@@ -1,99 +1,87 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { startCheckout } from "@/app/actions/billing";
 import { initialState } from "@/app/actions/state";
 import { FormMessage, SubmitButton } from "@/components/form";
-import type { BillingPeriod, PaidTier, PlanPrice, Tier } from "@/lib/api";
-import { formatDate, formatVnd, PERIOD_NAMES, PLANS, priceOf } from "@/lib/plans";
+import { formatVnd } from "@/lib/plans";
 
-const RANK: Record<Tier, number> = { free: 0, plus: 1, pro: 2, max: 3 };
+function nearestAllowed(target: number, min: number, max: number, step: number): number {
+  const aligned = min + Math.max(0, Math.round((target - min) / step)) * step;
+  return Math.min(max, Math.max(min, aligned));
+}
 
-export function PlanPicker({
-  prices,
-  current,
-  expiresAt,
-  running,
-  initialTier,
+export function TopupForm({
+  min,
+  max,
+  step,
 }: {
-  prices: PlanPrice[];
-  current: Tier;
-  expiresAt: string | null;
-  /** A paid plan is still running (decided on the server). */
-  running: boolean;
-  initialTier?: PaidTier;
+  min: number;
+  max: number;
+  step: number;
 }) {
-  const [period, setPeriod] = useState<BillingPeriod>("month");
+  const initial = nearestAllowed(100_000, min, max, step);
+  const [amount, setAmount] = useState(String(initial));
   const [state, action] = useActionState(startCheckout, initialState);
-  const plans = PLANS.filter((p) => p.tier !== "free" && priceOf(prices, p.tier, "month"));
-  const hasYear = plans.some((p) => priceOf(prices, p.tier, "year"));
+  const suggestions = useMemo(
+    () =>
+      [...new Set([50_000, 100_000, 200_000, 500_000].map((value) => nearestAllowed(value, min, max, step)))].filter(
+        (value) => value >= min && value <= max,
+      ),
+    [min, max, step],
+  );
 
   return (
-    <div className="space-y-5">
-      {hasYear ? (
-        <div role="radiogroup" aria-label="Period" className="inline-flex rounded-xl border border-line bg-surface p-1">
-          {(["month", "year"] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="radio"
-              aria-checked={period === p}
-              onClick={() => setPeriod(p)}
-              className={`rounded-lg px-4 py-1.5 text-sm font-medium ${
-                period === p ? "bg-brand text-foreground shadow-sm" : "text-muted hover:text-foreground"
-              }`}
-            >
-              {PERIOD_NAMES[p]}
-            </button>
-          ))}
+    <form action={action} className="card max-w-xl space-y-5">
+      <div>
+        <label htmlFor="topup-amount" className="text-sm font-medium">
+          Amount to add
+        </label>
+        <div className="mt-2 flex items-center rounded-xl border border-line bg-background px-4 focus-within:border-brand">
+          <input
+            id="topup-amount"
+            name="amount"
+            type="number"
+            inputMode="numeric"
+            required
+            min={min}
+            max={max}
+            step={step}
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            className="min-w-0 flex-1 bg-transparent py-3 text-xl font-semibold outline-none"
+          />
+          <span className="ml-3 text-sm font-medium text-muted">VND</span>
         </div>
-      ) : null}
-
-      <FormMessage state={state} />
-
-      <div className="grid gap-4 md:grid-cols-3">
-        {plans.map((p) => {
-          const tier = p.tier as PaidTier;
-          const price = priceOf(prices, tier, period);
-          const lower = running && RANK[tier] < RANK[current];
-          const noEnd = running && expiresAt === null;
-          const label = tier === current && running ? "Renew" : running ? "Upgrade" : `Get ${p.name}`;
-          return (
-            <form
-              key={tier}
-              action={action}
-              className={`card flex flex-col ${initialTier === tier ? "border-brand ring-2 ring-brand/15" : ""}`}
-            >
-              <input type="hidden" name="tier" value={tier} />
-              <input type="hidden" name="period" value={period} />
-              <h3 className="font-semibold">{p.name}</h3>
-              <p className="mt-1 text-sm text-muted">{p.tagline}</p>
-              <p className="mt-4 text-2xl font-semibold">{price ? formatVnd(price.amount) : "—"}</p>
-              <p className="text-sm text-muted">{PERIOD_NAMES[period]}</p>
-              <div className="mt-5 flex-1" />
-              {lower || noEnd || !price ? (
-                <p className="text-sm text-muted">
-                  {!price
-                    ? `Not sold for ${PERIOD_NAMES[period]}.`
-                    : noEnd
-                      ? "Your plan has no end date."
-                      : `Available after ${formatDate(expiresAt!)}.`}
-                </p>
-              ) : (
-                <SubmitButton className={`btn ${initialTier === tier || tier === current ? "btn-primary" : "btn-ghost"}`} pendingText="Opening payment…">
-                  {label}
-                </SubmitButton>
-              )}
-            </form>
-          );
-        })}
+        <p className="mt-2 text-xs text-muted">
+          From {formatVnd(min)} to {formatVnd(max)}, in {formatVnd(step)} increments.
+        </p>
       </div>
 
+      <div className="flex flex-wrap gap-2" aria-label="Suggested amounts">
+        {suggestions.map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setAmount(String(value))}
+            className={`rounded-lg border px-3 py-1.5 text-sm ${
+              amount === String(value)
+                ? "border-brand bg-brand-soft text-brand-strong"
+                : "border-line text-muted hover:text-foreground"
+            }`}
+          >
+            {formatVnd(value)}
+          </button>
+        ))}
+      </div>
+
+      <FormMessage state={state} />
+      <SubmitButton className="btn btn-primary" pendingText="Opening payment…">
+        Continue to PayOS
+      </SubmitButton>
       <p className="text-xs text-muted">
-        You pay on the PayOS page by scanning a VietQR code in your banking app. Renewing adds time to the end of your plan.
-        Upgrading converts what is left of your current plan into days of the new one, at the two plans&rsquo; monthly
-        prices.
+        Pay once with VietQR in your banking app. The confirmed amount is added to your wallet; there is no subscription or automatic renewal.
       </p>
-    </div>
+    </form>
   );
 }

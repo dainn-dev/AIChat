@@ -4,7 +4,7 @@ import { legal } from "@/lib/legal";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "Terms governing the use of Chippi Assistant and its paid plans.",
+  description: "Terms governing the use of Chippi Assistant and its prepaid wallet.",
 };
 
 export default function TermsPage() {
@@ -41,24 +41,25 @@ export default function TermsPage() {
         <li>Optional memory and model-improvement features are governed by the choices in Account settings and our Privacy Policy.</li>
       </ul>
 
-      <h2>Plans, limits and fair use</h2>
+      <h2>Wallet pricing and usage</h2>
       <ul>
-        <li>Each plan includes the features and limits displayed on the Pricing page when you purchase it.</li>
-        <li>&ldquo;Unlimited&rdquo; usage remains subject to the published daily fair-use and spending caps, and to safeguards against abuse or service disruption.</li>
-        <li>We may change future prices or limits with notice. A prepaid plan already purchased keeps its paid term and price.</li>
+        <li>Chippi uses a prepaid VND wallet. It is not a subscription and has no automatic renewal.</li>
+        <li>Before a metered feature runs, we reserve the published per-unit price from your wallet. A successful request keeps the charge; a provider failure returns the reserved amount automatically.</li>
+        <li>Usage counters are informational and do not create a daily or monthly allowance. You need enough wallet balance for the requested units.</li>
+        <li>We may change prices for future usage with reasonable notice. The current prices shown before use apply; a price change does not reduce funds already in your wallet.</li>
       </ul>
 
-      <h2>Payments, plan changes and refunds</h2>
+      <h2>Top-ups and refunds</h2>
       <ul>
-        <li>Paid plans are prepaid for 30 or 365 days by bank transfer through PayOS. They do not renew automatically, and we do not charge you without a new payment you authorize.</li>
-        <li>Your plan starts when payment is confirmed. Buying the same plan adds time. Switching plans converts the remaining value into days of the new plan using the two plans&apos; monthly prices.</li>
-        <li>When a paid term ends, the account returns to Free. Your account data is not deleted merely because a plan ends.</li>
+        <li>You choose a supported VND top-up amount and authorize a one-time bank transfer through PayOS. We do not receive your bank credentials and do not charge you automatically.</li>
+        <li>The expected top-up amount is credited once PayOS confirms payment. A pending or expired payment link does not add funds.</li>
+        <li>Wallet funds can be used only for Chippi services. They are not bank deposits, do not earn interest and cannot be transferred between users or redeemed for cash unless applicable law requires it.</li>
         <li>
-          Except where applicable law requires otherwise, a payment is final once the plan is activated. We refund a
-          duplicate or incorrectly charged payment. If a material outage caused by us prevents use of the paid service
-          for more than 24 consecutive hours, you may request a proportional refund or equivalent service credit.
-          Contact us within 14 days of the charge or the end of the outage and include the PayOS order code. Bank
-          processing time may apply.
+          Except where applicable law requires otherwise, completed top-ups and usage charges are final. We refund a
+          duplicate or incorrect charge. If a material outage caused by us prevents use of the service for more than 24
+          consecutive hours, you may request a proportional refund or equivalent wallet credit. Contact us within 14
+          days of the charge or the end of the outage and include the PayOS order code or wallet transaction details.
+          Bank processing time may apply.
         </li>
       </ul>
 
@@ -67,17 +68,18 @@ export default function TermsPage() {
       <ul>
         <li>break the law, violate another person&apos;s rights, harass, deceive or cause harm;</li>
         <li>submit malware or content you are not allowed to process;</li>
-        <li>bypass plan limits, probe for credentials, interfere with security, overload the service or automate abusive traffic;</li>
+        <li>bypass wallet charges or other usage controls, probe for credentials, interfere with security, overload the service or automate abusive traffic;</li>
         <li>reverse engineer the service except where applicable law expressly permits it; or</li>
         <li>use Chippi output as if it were human-generated when disclosure is legally required.</li>
       </ul>
 
       <h2>Suspension, cancellation and deletion</h2>
       <p>
-        You may stop using Chippi or permanently delete your account from Account settings. We may restrict or suspend
-        access when reasonably necessary to address abuse, a security risk, non-payment or a material breach of these
-        Terms. We may terminate the service with reasonable notice; if we end an active paid plan for reasons unrelated
-        to your breach, we will refund its unused proportional value.
+        You may stop using Chippi or permanently delete your account from Account settings. Deleting the account also
+        deletes its wallet and any unused balance, except where applicable law requires a refund; contact us before
+        deletion if you believe a refund is due. We may restrict or suspend access when reasonably necessary to address
+        abuse, a security risk, non-payment or a material breach of these Terms. If we terminate the service for reasons
+        unrelated to your breach, we will refund or otherwise honor unused wallet funds as required by law.
       </p>
 
       <h2>Intellectual property</h2>

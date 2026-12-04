@@ -15,24 +15,26 @@ import { AuthenticatedUser } from '../auth/jwt-payload';
 import {
   BillingOverview,
   BillingService,
-  OrderView,
-  PlanPriceView,
+  WalletBillingConfigView,
+  WalletTopupOrderView,
 } from './billing.service';
 import { CheckoutDto } from './dto/checkout.dto';
 
-/** Plans, checkout and the PayOS webhook (`docs/billing-api.md`). */
+/** Wallet top-ups and PayOS webhook (`docs/billing-api.md`). */
 @Controller('v1/billing')
 export class BillingController {
   constructor(private readonly billing: BillingService) {}
 
-  /** Public: prices of every plan on sale, for the pricing page. */
+  /** Public pricing and permitted top-up range. */
+  @Get('config')
+  config(): WalletBillingConfigView {
+    return this.billing.config();
+  }
+
+  /** @deprecated Compatibility endpoint for old portal builds. */
   @Get('plans')
-  plans(): { currency: 'VND'; enabled: boolean; plans: PlanPriceView[] } {
-    return {
-      currency: 'VND',
-      enabled: this.billing.enabled,
-      plans: this.billing.plans(),
-    };
+  plans(): WalletBillingConfigView & { plans: [] } {
+    return { ...this.billing.config(), plans: [] };
   }
 
   @Get()
@@ -47,7 +49,7 @@ export class BillingController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CheckoutDto,
   ): Promise<{ order_code: number; checkout_url: string }> {
-    return this.billing.checkout(user.sub, dto.tier, dto.period);
+    return this.billing.checkout(user.sub, dto.amount);
   }
 
   @Get('orders/:orderCode')
@@ -55,15 +57,14 @@ export class BillingController {
   order(
     @CurrentUser() user: AuthenticatedUser,
     @Param('orderCode', ParseIntPipe) orderCode: number,
-  ): Promise<OrderView> {
+  ): Promise<WalletTopupOrderView> {
     return this.billing.order(user.sub, orderCode);
   }
 
   /**
-   * Called by PayOS. Authenticated by the HMAC signature of `data`, not by a
-   * token. Any 2xx tells PayOS the event arrived; unknown orders (such as the
-   * test event PayOS sends when the URL is registered) are acknowledged too.
-   * `unknown` body: the global ValidationPipe leaves it as sent.
+   * Called by PayOS. Authentication is the HMAC signature of `data`, not a JWT.
+   * Unknown orders are acknowledged because PayOS sends a test event when a
+   * webhook URL is registered.
    */
   @Post('payos/webhook')
   @HttpCode(HttpStatus.OK)

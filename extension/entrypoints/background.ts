@@ -2,14 +2,11 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 // Live subtitles & copilot, and the Chippi sign-in: registers its own listeners.
 import '../myjavis/background.js';
-import { complete } from '../myjavis/llm/client.js';
-import { loadSettings } from '../myjavis/lib/settings.js';
 import * as auth from '../myjavis/lib/auth.js';
 import { api, BackendError, CONNECT_URL } from '../myjavis/lib/backend.js';
 import {
   handleContentRequest,
   isChatSender,
-  localTools,
   serviceTools,
   type AiTools,
   type ContentRequest,
@@ -17,7 +14,6 @@ import {
   type SettingsStore,
 } from '../core/content-api';
 import { AppError } from '../core/errors';
-import { SYSTEM } from '../core/prompts';
 import {
   dispatchPopup,
   isPopupSender,
@@ -57,41 +53,21 @@ export default defineBackground(() => {
     },
   };
 
-  /** Own LLM (Max plan, "Use my own keys"), shared with MyJavis. */
-  const ownLlm: AiTools = localTools(async (prompt, maxTokens) => {
-    const s = await loadSettings();
-    if (!s.llm_url || !s.llm_model) throw new AppError('LLM_NOT_CONFIGURED', 'LLM not configured.');
-    try {
-      return await complete(s, prompt, { maxTokens, temperature: 0.4, system: SYSTEM });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      throw new AppError('LLM_ERROR', message.slice(0, 200));
-    }
-  });
-  const service: AiTools = serviceTools((path, body) =>
-    api(path, body).catch(asAppError) as Promise<{ texts: string[] }>,
-  );
-  const tools = async (): Promise<AiTools> => {
+  // Every chat tool goes through the Chippi service, which charges the wallet.
+  const chatTools: AiTools = serviceTools(async (path, body) => {
     await locked;
-    return (await auth.account()).ownKeys ? ownLlm : service;
-  };
-  // Picked per call: signing in or switching keys applies at once.
-  const chatTools: AiTools = {
-    translate: async (...a) => (await tools()).translate(...a),
-    tone: async (...a) => (await tools()).tone(...a),
-    draft: async (...a) => (await tools()).draft(...a),
-    reply: async (...a) => (await tools()).reply(...a),
-  };
+    return api(path, body).catch(asAppError) as Promise<{ texts: string[] }>;
+  });
 
   const accountStatus = async (): Promise<AccountStatus> => {
     await locked;
     const a = await auth.account();
-    if (!a.signedIn) return { ...a, usage: null };
-    // Today's allowance for the popup; the account shows even if this fails.
+    if (!a.signedIn) return { ...a, wallet: null };
+    // Wallet balance for the popup; the account still renders if this fails.
     const me = (await api('/me').catch(() => null)) as
-      | { usage?: { metrics?: Record<string, { used: number; limit: number | null }> } }
+      | { usage?: { wallet?: { currency: 'VND'; balance_vnd: number } } }
       | null;
-    return { ...a, usage: me?.usage?.metrics?.assist ?? null };
+    return { ...a, wallet: me?.usage?.wallet ?? null };
   };
 
   const popupUrl = browser.runtime.getURL('/popup.html');
