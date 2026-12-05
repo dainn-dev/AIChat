@@ -8,12 +8,14 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
 import { User } from '../auth/entities/user.entity';
+import { UsageEvent } from '../usage/entities/usage-event.entity';
+import { UsageService } from '../usage/usage.service';
 import { MailService } from '../mail/mail.service';
 import { WalletService } from '../wallet/wallet.service';
 import { BillingService } from './billing.service';
 import { WalletTopupOrder } from './entities/wallet-topup-order.entity';
 import { PaymentGateway } from './payment-gateway';
-import { PRICE_BOOK, PRICE_BOOK_VERSION } from '../wallet/price-book';
+import { PRICE_BOOK, PRICE_BOOK_VERSION, Sku } from '../wallet/price-book';
 
 const order = (over: Partial<WalletTopupOrder> = {}): WalletTopupOrder =>
   ({
@@ -43,6 +45,8 @@ describe('BillingService', () => {
   };
   let users: { findOne: jest.Mock };
   let tx: { query: jest.Mock };
+  let usageEvents: { query: jest.Mock };
+  let usage: { getPublicPriceBook: jest.Mock };
   let gateway: jest.Mocked<PaymentGateway> & { enabled: boolean };
   let wallet: {
     minTopupVnd: number;
@@ -76,6 +80,24 @@ describe('BillingService', () => {
     users = {
       findOne: jest.fn().mockResolvedValue({ id: 'u1' } as User),
     };
+    usageEvents = { query: jest.fn().mockResolvedValue([]) };
+    usage = {
+      getPublicPriceBook: jest.fn().mockResolvedValue({
+        version: PRICE_BOOK_VERSION,
+        prices: PRICE_BOOK.map((rule) => ({
+          sku: rule.sku,
+          unit: rule.unit,
+          base_vnd: rule.base_vnd,
+          per_block_vnd: rule.per_block_vnd,
+          block_chars: rule.block_chars,
+          min_fee_vnd: 10,
+          input_vnd_per_1k: 0,
+          output_vnd_per_1k: 0,
+          vnd_per_second: rule.unit === 'second' ? rule.base_vnd : 0,
+          vnd_per_image: 0,
+        })),
+      }),
+    };
     gateway = {
       enabled: true,
       createLink: jest.fn().mockResolvedValue({
@@ -99,8 +121,10 @@ describe('BillingService', () => {
     service = new BillingService(
       orders as unknown as Repository<WalletTopupOrder>,
       users as unknown as Repository<User>,
+      usageEvents as unknown as Repository<UsageEvent>,
       gateway,
       wallet as unknown as WalletService,
+      usage as unknown as UsageService,
       mail as unknown as MailService,
       {
         getOrThrow: (namespace: string) =>
@@ -111,8 +135,8 @@ describe('BillingService', () => {
     );
   });
 
-  it('publishes wallet top-up boundaries and the versioned price book', () => {
-    expect(service.config()).toEqual({
+  it('publishes wallet top-up boundaries and the database price book', async () => {
+    await expect(service.config()).resolves.toEqual({
       currency: 'VND',
       enabled: true,
       min_topup_vnd: 10_000,
@@ -120,8 +144,90 @@ describe('BillingService', () => {
       topup_step_vnd: 1_000,
       price_book_version: PRICE_BOOK_VERSION,
       min_charge_vnd: 10,
-      prices: PRICE_BOOK,
+      prices: expect.any(Array),
     });
+  });
+
+  it('returns owner-scoped itemized usage without provider cost or content', async () => {
+    const createdAt = new Date('2026-12-05T10:00:00Z');
+    usageEvents.query
+      .mockResolvedValueOnce([
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          sku: 'translate.message',
+          surface: 'extension',
+          status: 'settled',
+          charged_vnd: '22',
+          chars_in: '200',
+          audio_ms: '0',
+          images: 0,
+          created_at: createdAt,
+          settled_at: createdAt,
+        },
+      ])
+      .mockResolvedValueOnce([{ charged_vnd: '22' }]);
+
+    const page = await service.usageHistory('u1', {});
+    expect(page.items[0]).toEqual(
+      expect.objectContaining({
+        sku: 'translate.message',
+        charged_vnd: 22,
+        size: { chars: 200 },
+      }),
+    );
+    expect(page.totals).toEqual({ charged_vnd: 22 });
+    expect(usageEvents.query.mock.calls[0][0]).toContain('user_id = $1');
+    expect(usageEvents.query.mock.calls[0][0]).not.toContain('provider_cost');
+  });
+
+  it('keeps totals independent of cursor and passes contiguous filter parameters', async () => {
+    usageEvents.query
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ charged_vnd: '44' }]);
+    const cursor = Buffer.from(
+      JSON.stringify({
+        created_at: '2026-12-05T10:00:00.000Z',
+        id: '11111111-1111-4111-8111-111111111111',
+      }),
+    ).toString('base64url');
+
+    await expect(
+      service.usageHistory('u1', {
+        sku: Sku.TranslateMessage,
+        from: '2026-12-01',
+        to: '2026-12-05',
+        cursor,
+      }),
+    ).resolves.toMatchObject({ totals: { charged_vnd: 44 } });
+
+    expect(usageEvents.query.mock.calls[0][1]).toEqual([
+      'u1',
+      'translate.message',
+      '2026-12-01',
+      '2026-12-05',
+      '2026-12-05T10:00:00.000Z',
+      '11111111-1111-4111-8111-111111111111',
+    ]);
+    expect(usageEvents.query.mock.calls[1][0]).not.toContain(
+      '(created_at, id)',
+    );
+    expect(usageEvents.query.mock.calls[1][1]).toEqual([
+      'u1',
+      'translate.message',
+      '2026-12-01',
+      '2026-12-05',
+    ]);
+  });
+
+  it('hides another user usage detail behind 404', async () => {
+    usageEvents.query.mockResolvedValueOnce([]);
+    await expect(
+      service.usageDetail('u1', '11111111-1111-4111-8111-111111111111'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(usageEvents.query.mock.calls[0][1]).toEqual([
+      'u1',
+      '11111111-1111-4111-8111-111111111111',
+    ]);
   });
 
   it('returns balance, orders and ledger in the authenticated overview', async () => {

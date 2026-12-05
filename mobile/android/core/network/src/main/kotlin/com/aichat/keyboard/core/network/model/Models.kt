@@ -116,6 +116,8 @@ data class Usage(
     @SerialName("screenshots_used") val screenshotsUsed: Int,
     @SerialName("screenshots_limit") val screenshotsLimit: Int? = null,
     val wallet: WalletBalance = WalletBalance(),
+    /** Final VND charge for the most recent settled request; omitted by older backends. */
+    @SerialName("last_charge_vnd") val lastChargeVnd: Long? = null,
 )
 
 @Serializable

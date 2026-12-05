@@ -20,49 +20,99 @@ export const METRIC_DETAILS: Record<Metric, { label: string; unit: string }> = {
 
 export type PriceGroup = "translate" | "writing" | "replies" | "meetings";
 
-export const PRICE_GROUPS: { id: PriceGroup; title: string; note?: string }[] = [
-  { id: "translate", title: "Translate messages" },
-  { id: "writing", title: "Write and edit" },
-  { id: "replies", title: "Replies, assistant and screenshots", note: "Uploading a screenshot is free; only its AI analysis is charged." },
-  { id: "meetings", title: "Meetings", note: "Tab audio and your microphone are separate speech streams, each charged per second." },
-];
+export const PRICE_GROUPS: { id: PriceGroup; title: string; note?: string }[] =
+  [
+    { id: "translate", title: "Translate messages" },
+    { id: "writing", title: "Write and edit" },
+    {
+      id: "replies",
+      title: "Replies, assistant and screenshots",
+      note: "Uploading a screenshot is free; only its AI analysis is charged.",
+    },
+    {
+      id: "meetings",
+      title: "Meetings",
+      note: "Tab audio and your microphone are separate speech streams, each charged per second.",
+    },
+  ];
 
 /** What each priced operation is, in words a customer understands. */
-export const SKU_DETAILS: Record<Sku, { label: string; group: PriceGroup; hidden?: boolean }> = {
-  "translate.message": { label: "Translate a message (click, auto-translate or keyboard)", group: "translate" },
-  "write.edit": { label: "Improve, shorten, proofread or change tone", group: "writing" },
+export const SKU_DETAILS: Record<
+  Sku,
+  { label: string; group: PriceGroup; hidden?: boolean }
+> = {
+  "translate.message": {
+    label: "Translate a message (click, auto-translate or keyboard)",
+    group: "translate",
+  },
+  "write.edit": {
+    label: "Improve, shorten, proofread or change tone",
+    group: "writing",
+  },
   "write.expand": { label: "Expand a draft", group: "writing" },
   "write.compose": { label: "Write with AI (keyboard)", group: "writing" },
   "reply.suggest": { label: "Reply suggestions", group: "replies" },
   "assistant.chat": { label: "Ask AI (keyboard)", group: "replies" },
   "text.summarize": { label: "Summarize a long message", group: "replies" },
   "chat.analyze": { label: "Analyze a chat screenshot", group: "replies" },
-  "speech.translate": { label: "Live subtitles with translation", group: "meetings" },
-  "speech.transcribe": { label: "Live subtitles without translation", group: "meetings", hidden: true },
-  "live.subtitle_line": { label: "Subtitle line translated separately", group: "meetings", hidden: true },
+  "speech.translate": {
+    label: "Live subtitles with translation",
+    group: "meetings",
+  },
+  "speech.transcribe": {
+    label: "Live subtitles without translation",
+    group: "meetings",
+    hidden: true,
+  },
+  "live.subtitle_line": {
+    label: "Subtitle line translated separately",
+    group: "meetings",
+    hidden: true,
+  },
   "live.summary": { label: "Meeting summary", group: "meetings" },
-  "live.suggest": { label: "Answer suggestions in a meeting", group: "meetings" },
-  "live.hints": { label: "Early hints while others speak (free when there is nothing to say)", group: "meetings" },
-  "live.review": { label: "Meeting minutes or interview review", group: "meetings" },
+  "live.suggest": {
+    label: "Answer suggestions in a meeting",
+    group: "meetings",
+  },
+  "live.hints": {
+    label: "Early hints while others speak (free when there is nothing to say)",
+    group: "meetings",
+  },
+  "live.review": {
+    label: "Meeting minutes or interview review",
+    group: "meetings",
+  },
   "live.vision": { label: "Read the screen", group: "meetings" },
 };
 
-const chars = (n: number) => `${n.toLocaleString("vi-VN")} characters`;
-
-/** "20₫ + 7₫ per 100 characters", "150₫ per use", "3₫ per second (180₫ per minute)". */
+/** Cost-plus price description using the same dimensions as backend settlement. */
 export function describePrice(rule: WalletPrice): string {
   if (rule.unit === "second") {
-    return `${formatVnd(rule.base_vnd)} per second (${formatVnd(rule.base_vnd * 60)} per minute)`;
+    return `${formatVnd(rule.vnd_per_second)} per second (${formatVnd(rule.vnd_per_second * 60)} per minute)`;
   }
-  if (rule.per_block_vnd > 0) {
-    return `${formatVnd(rule.base_vnd)} + ${formatVnd(rule.per_block_vnd)} per ${chars(rule.block_chars)}`;
-  }
-  return `${formatVnd(rule.base_vnd)} per use`;
+  const dimensions = [
+    rule.input_vnd_per_1k
+      ? `${formatVnd(rule.input_vnd_per_1k)} / 1k input tokens`
+      : "",
+    rule.output_vnd_per_1k
+      ? `${formatVnd(rule.output_vnd_per_1k)} / 1k output tokens`
+      : "",
+    rule.vnd_per_image ? `${formatVnd(rule.vnd_per_image)} / image` : "",
+  ].filter(Boolean);
+  return `${formatVnd(rule.base_vnd)} base${dimensions.length ? ` + ${dimensions.join(" + ")}` : ""} (min ${formatVnd(rule.min_fee_vnd)})`;
 }
 
 /** Usage history shown on the dashboard. */
-export const METERS: { metric: Metric; label: string; unit: "count" | "minutes" }[] = [
-  { metric: "assist", label: "Assists (translate, rewrite, reply)", unit: "count" },
+export const METERS: {
+  metric: Metric;
+  label: string;
+  unit: "count" | "minutes";
+}[] = [
+  {
+    metric: "assist",
+    label: "Assists (translate, rewrite, reply)",
+    unit: "count",
+  },
   { metric: "copilot", label: "Meeting copilot", unit: "count" },
   { metric: "vision", label: "Screen reading", unit: "count" },
   { metric: "stt_seconds", label: "Live speech recognition", unit: "minutes" },

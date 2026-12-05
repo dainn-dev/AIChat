@@ -12,6 +12,7 @@ import { AiRequestType, AiSource } from '../ai/enums/source.enum';
 import { AuthenticatedUser } from '../auth/jwt-payload';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { estimateForSku } from '../usage/usage-estimate';
 import { requestCharge, Sku, totalChars } from '../wallet/price-book';
 import {
   ExtDraftDto,
@@ -103,15 +104,16 @@ export class ExtensionService {
     user: AuthenticatedUser,
     dto: ExtReplyDto,
   ): Promise<ExtTextsResponse> {
-    const texts = await this.usage.runWithCharge(
-      user.sub,
-      user.tier,
-      requestCharge(
-        UsageMetric.Assist,
-        Sku.ReplySuggest,
-        totalChars(...dto.conversation.map((m) => m.content)),
-      ),
-      async () => {
+    const charsIn = totalChars(...dto.conversation.map((m) => m.content));
+    const texts = await this.usage.meter({
+      userId: user.sub,
+      tier: user.tier,
+      charge: requestCharge(UsageMetric.Assist, Sku.ReplySuggest, charsIn),
+      estimate: estimateForSku(Sku.ReplySuggest, charsIn, {
+        maxOutputTokens: REPLY_TOKENS,
+      }),
+      surface: 'extension',
+      work: async () => {
         const raw = await this.pipeline.completeText(
           replyPrompt(dto.conversation, dto.tone),
           AiRequestType.Reply,
@@ -122,7 +124,7 @@ export class ExtensionService {
         if (!replies.length) throw unusableAnswer();
         return replies;
       },
-    );
+    });
     return {
       texts,
       usage: await this.usage.getUsageSummary(user.sub, user.tier),
@@ -136,11 +138,15 @@ export class ExtensionService {
     text: string,
     sku: Sku,
   ): Promise<ExtTextsResponse> {
-    const out = await this.usage.runWithCharge(
-      user.sub,
-      user.tier,
-      requestCharge(UsageMetric.Assist, sku, text.length),
-      async () => {
+    const out = await this.usage.meter({
+      userId: user.sub,
+      tier: user.tier,
+      charge: requestCharge(UsageMetric.Assist, sku, text.length),
+      estimate: estimateForSku(sku, text.length, {
+        maxOutputTokens: tokensFor(text),
+      }),
+      surface: 'extension',
+      work: async () => {
         const raw = await this.pipeline.completeText(
           prompt,
           type,
@@ -148,11 +154,11 @@ export class ExtensionService {
           { maxOutputTokens: tokensFor(text) },
         );
         const result = extractResult(raw);
-        // Reasoning or a cut-off answer: refund and let the user retry.
+        // Reasoning or a cut-off answer: release the hold and let the user retry.
         if (result === null) throw unusableAnswer();
         return result || text;
       },
-    );
+    });
     return {
       texts: [out],
       usage: await this.usage.getUsageSummary(user.sub, user.tier),

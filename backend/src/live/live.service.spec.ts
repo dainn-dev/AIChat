@@ -11,7 +11,8 @@ import { LiveService, SilenceGate } from './live.service';
 describe('LiveService', () => {
   let pipeline: { completeText: jest.Mock; streamText: jest.Mock };
   let usage: {
-    runWithCharge: jest.Mock;
+    meter: jest.Mock;
+    currentSession: jest.Mock;
     getUsageSummary: jest.Mock;
     refunded: number;
   };
@@ -31,17 +32,16 @@ describe('LiveService', () => {
     pipeline = { completeText: jest.fn(), streamText: jest.fn() };
     usage = {
       refunded: 0,
-      // Like the real one: a throw from the work refunds the unit.
-      runWithCharge: jest.fn(
-        async (_u, _t, _m, work: () => Promise<unknown>) => {
-          try {
-            return await work();
-          } catch (err) {
-            usage.refunded++;
-            throw err;
-          }
-        },
-      ),
+      currentSession: jest.fn().mockReturnValue(undefined),
+      // Like the real one: a work failure releases its hold.
+      meter: jest.fn(async (request: { work: () => Promise<unknown> }) => {
+        try {
+          return await request.work();
+        } catch (err) {
+          usage.refunded++;
+          throw err;
+        }
+      }),
       getUsageSummary: jest.fn().mockResolvedValue({}),
     };
     service = new LiveService(
@@ -58,16 +58,18 @@ describe('LiveService', () => {
       to: 'vi',
     });
     expect(res).toEqual({ text: 'Xin chào' });
-    expect(usage.runWithCharge).toHaveBeenCalledWith(
-      'u1',
-      Tier.Free,
-      {
-        sku: Sku.LiveSubtitleLine,
-        metric: UsageMetric.Assist,
-        units: 1,
-        vnd: 30,
-      },
-      expect.any(Function),
+    expect(usage.meter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        tier: Tier.Free,
+        charge: expect.objectContaining({
+          sku: Sku.LiveSubtitleLine,
+          metric: UsageMetric.Assist,
+        }),
+        estimate: expect.objectContaining({ charsIn: 5 }),
+        surface: 'live',
+        work: expect.any(Function),
+      }),
     );
   });
 
@@ -89,11 +91,15 @@ describe('LiveService', () => {
     expect(pipeline.completeText.mock.calls[2][0].user).toContain('Merge them');
     // 30,009 characters → 60₫ + 31 started thousands × 15₫.
     expect(dialogue.length).toBe(30_009);
-    expect(usage.runWithCharge).toHaveBeenCalledWith(
-      'u1',
-      Tier.Free,
-      { sku: Sku.LiveSummary, metric: UsageMetric.Assist, units: 1, vnd: 525 },
-      expect.any(Function),
+    expect(usage.meter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        tier: Tier.Free,
+        charge: expect.objectContaining({ sku: Sku.LiveSummary }),
+        estimate: expect.objectContaining({ charsIn: dialogue.length }),
+        surface: 'live',
+        work: expect.any(Function),
+      }),
     );
   });
 
@@ -104,9 +110,8 @@ describe('LiveService', () => {
     ).resolves.toMatchObject({
       suggestions: [{ target: 'Sure, I can.', translation: '' }],
     });
-    expect(usage.runWithCharge.mock.calls[0][2]).toMatchObject({
-      sku: Sku.LiveSuggest,
-      metric: UsageMetric.Copilot,
+    expect(usage.meter.mock.calls[0][0]).toMatchObject({
+      charge: { sku: Sku.LiveSuggest, metric: UsageMetric.Copilot },
     });
   });
 
@@ -129,13 +134,13 @@ describe('LiveService', () => {
     expect(res.suggestions).toEqual([
       { target: 'Sure, I can.', translation: '' },
     ]);
-    expect(usage.runWithCharge.mock.calls[0][2]).toEqual(
-      requestCharge(
+    expect(usage.meter.mock.calls[0][0]).toMatchObject({
+      charge: requestCharge(
         UsageMetric.Copilot,
         Sku.LiveSuggest,
         hints.question.length + hints.recent.length + hints.context.length,
       ),
-    );
+    });
     expect(pipeline.completeText.mock.calls[0][1]).toBe(AiRequestType.Copilot);
   });
 
@@ -183,11 +188,9 @@ describe('LiveService', () => {
     expect(pipeline.completeText.mock.calls[0][0].images).toEqual([
       'data:image/png;base64,AA==',
     ]);
-    expect(usage.runWithCharge.mock.calls[0][2]).toEqual({
-      sku: Sku.LiveVision,
-      metric: UsageMetric.Vision,
-      units: 1,
-      vnd: 150,
+    expect(usage.meter.mock.calls[0][0]).toMatchObject({
+      charge: { sku: Sku.LiveVision, metric: UsageMetric.Vision },
+      estimate: { images: 1 },
     });
   });
 });

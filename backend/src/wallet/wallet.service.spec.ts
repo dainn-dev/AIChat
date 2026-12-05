@@ -54,6 +54,87 @@ describe('WalletService', () => {
     await expect(service.balance('u1')).resolves.toBe(0);
   });
 
+  it('atomically holds wallet balance without creating a ledger charge', async () => {
+    manager.query
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ available_vnd: '950' }]);
+    await expect(
+      service.hold(manager as unknown as EntityManager, 'u1', 50, reply),
+    ).resolves.toBe(950);
+    expect(manager.query.mock.calls[1][0]).toContain(
+      'balance_vnd - held_vnd >= $2',
+    );
+    expect(manager.query.mock.calls[1][1]).toEqual(['u1', 50]);
+    expect(manager.query).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a hold exceeding available rather than total balance', async () => {
+    manager.query
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ available_vnd: '25' }]);
+    await expect(
+      service.hold(manager as unknown as EntityManager, 'u1', 50, reply),
+    ).rejects.toMatchObject({
+      status: 402,
+      response: { details: { required_vnd: 50, balance_vnd: 25 } },
+    });
+  });
+
+  it('releases an unused hold without changing wallet balance', async () => {
+    manager.query.mockResolvedValueOnce([{ held_vnd: '0' }]);
+    await expect(
+      service.releaseHold(manager as unknown as EntityManager, 'u1', 50),
+    ).resolves.toBeUndefined();
+    expect(manager.query.mock.calls[0][0]).toContain(
+      'held_vnd = held_vnd - $2',
+    );
+    expect(manager.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles one hold into one ledger row and releases unused excess', async () => {
+    manager.query
+      .mockResolvedValueOnce([{ balance_vnd: '950' }])
+      .mockResolvedValueOnce([]);
+    await expect(
+      service.settleHold(
+        manager as unknown as EntityManager,
+        'u1',
+        100,
+        50,
+        reply,
+        '11111111-1111-4111-8111-111111111111',
+        'v2',
+      ),
+    ).resolves.toBe(50);
+    expect(manager.query.mock.calls[0][1]).toEqual(['u1', 100, 50]);
+    expect(manager.query.mock.calls[1][1]).toEqual([
+      'u1',
+      -50,
+      '950',
+      reply.sku,
+      reply.metric,
+      reply.units,
+      'v2',
+      '11111111-1111-4111-8111-111111111111',
+    ]);
+    expect(manager.query.mock.calls[1][0]).toContain("'charge'");
+  });
+
+  it('rejects settle amounts greater than the captured hold', async () => {
+    await expect(
+      service.settleHold(
+        manager as unknown as EntityManager,
+        'u1',
+        50,
+        51,
+        reply,
+        '11111111-1111-4111-8111-111111111111',
+      ),
+    ).rejects.toThrow('between zero and held amount');
+    expect(manager.query).not.toHaveBeenCalled();
+  });
+
   it('atomically debits a sufficient balance and writes a charge ledger row', async () => {
     manager.query
       .mockResolvedValueOnce([])

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
+import { AiPipelineService } from '../src/ai/pipeline/ai-pipeline.service';
 import { ScreenshotsService } from '../src/screenshots/screenshots.service';
 
 /**
@@ -374,6 +375,96 @@ describe('Screenshots WS-5 (e2e)', () => {
 
       // The analysis is the charged, counted step.
       expect(await screenshotsUsed(token)).toBe(1);
+    });
+
+    it('charges each successful analysis', async () => {
+      const token = await signup();
+      const me = await http().get('/me').set(auth(token));
+      const userId = me.body.user.id as string;
+      const topup = 1_000;
+      await ds.query(
+        `INSERT INTO wallets (user_id, balance_vnd) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET balance_vnd = EXCLUDED.balance_vnd`,
+        [userId, topup],
+      );
+
+      const created = await http()
+        .post('/screenshots')
+        .set(auth(token))
+        .send(validBody());
+      const id = created.body.screenshot_id as string;
+
+      await http()
+        .post(`/screenshots/${id}/analyze`)
+        .set(auth(token))
+        .expect(200);
+      await http()
+        .post(`/screenshots/${id}/analyze`)
+        .set(auth(token))
+        .expect(200);
+      const wallet = await ds.query(
+        `SELECT balance_vnd::text AS balance_vnd FROM wallets WHERE user_id = $1`,
+        [userId],
+      );
+      expect(Number(wallet[0].balance_vnd)).toBe(topup - 300);
+
+      const ledger = await ds.query(
+        `SELECT reason, delta_vnd::text AS delta_vnd FROM wallet_ledger WHERE user_id = $1 ORDER BY created_at`,
+        [userId],
+      );
+      expect(
+        ledger.map((row: { reason: string; delta_vnd: string }) => [
+          row.reason,
+          Number(row.delta_vnd),
+        ]),
+      ).toEqual([
+        ['charge', -150],
+        ['charge', -150],
+      ]);
+    });
+
+    it('refunds analysis charge when the AI provider fails', async () => {
+      const token = await signup();
+      const me = await http().get('/me').set(auth(token));
+      const userId = me.body.user.id as string;
+      await ds.query(
+        `INSERT INTO wallets (user_id, balance_vnd) VALUES ($1, 500)`,
+        [userId],
+      );
+      const created = await http()
+        .post('/screenshots')
+        .set(auth(token))
+        .send(validBody());
+      const pipeline = app.get(AiPipelineService);
+      const pipelineSpy = jest
+        .spyOn(pipeline, 'analyze')
+        .mockRejectedValueOnce(new Error('provider failed'));
+      try {
+        const res = await http()
+          .post(`/screenshots/${created.body.screenshot_id}/analyze`)
+          .set(auth(token));
+        expect(res.status).toBe(500);
+      } finally {
+        pipelineSpy.mockRestore();
+      }
+      const wallet = await ds.query(
+        `SELECT balance_vnd::text AS balance_vnd FROM wallets WHERE user_id = $1`,
+        [userId],
+      );
+      expect(Number(wallet[0].balance_vnd)).toBe(500);
+      const ledger = await ds.query(
+        `SELECT reason, delta_vnd::text AS delta_vnd FROM wallet_ledger WHERE user_id = $1 ORDER BY created_at`,
+        [userId],
+      );
+      expect(
+        ledger.map((row: { reason: string; delta_vnd: string }) => [
+          row.reason,
+          Number(row.delta_vnd),
+        ]),
+      ).toEqual([
+        ['charge', -150],
+        ['refund', 150],
+      ]);
     });
 
     it('404s for a missing screenshot id', async () => {

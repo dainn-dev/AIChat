@@ -9,6 +9,8 @@ export interface SttStreamConfig {
   from: string;
   /** Target language; with `twoWay`, the other language of the pair. */
   to: string;
+  /** `transcribe` disables translation; `translate` can be one- or two-way. */
+  mode: 'transcribe' | 'translate';
   twoWay: boolean;
   /** Words to recognize (names, jargon). */
   terms: string[];

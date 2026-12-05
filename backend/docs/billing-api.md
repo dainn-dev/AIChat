@@ -11,12 +11,22 @@ Errors use the usual envelope `{ "error": { "code", "message", "details?" } }`.
 
 ## Pricing
 
-Prices are the versioned price book in `src/wallet/price-book.ts` (version
-`2026-12-04`, cost-plus ~3× a paid fallback model). Each operation has a SKU.
-A request costs `base + per_block × started blocks of block_chars` characters
-of what the user sends (message, draft, conversation, dialogue or context);
-speech costs per second. Every request costs at least **10₫**. Prices change
-only by releasing a new price-book version.
+Prices are cost-plus from the active immutable `price_book` version. Customer
+charges settle on measured provider tokens, image count, or audio duration:
+
+```text
+max(min_fee_vnd, ceil(base_fee_vnd
+  + input_tokens / 1000 × in_vnd_per_1k
+  + output_tokens / 1000 × out_vnd_per_1k
+  + audio_seconds × vnd_per_second
+  + images × vnd_per_image))
+```
+
+Each call reserves an estimated maximum using input character length / 3 and the
+endpoint's `max_output_tokens`, then settles against actual usage; final charge
+never exceeds the reservation. `price_version` is pinned when the event starts.
+Speech is charged by session duration. Provider costs and the itemized events
+are separate from legacy tier quotas.
 
 | SKU | Used by | Price |
 | --- | --- | --- |
@@ -53,15 +63,18 @@ local/test**, so tests and local development are not billed.
 The wallet balance lives in the database, not in the access token, so a top-up
 or a charge is visible immediately — no token refresh is needed.
 
-What a charge does, per metered call (`UsageService.runWithCharge`):
+What a metered call does (`UsageService.meter`):
 
-- **Before the provider call:** one transaction debits the wallet, writes a
-  `charge` row in `wallet_ledger` and advances the usage counter. The debit is
-  `UPDATE … WHERE balance_vnd >= price`, so the balance can never go negative
-  under concurrent load.
-- **On provider failure:** the exact same amount is credited back with a
-  `refund` ledger row and the usage counter is rolled back.
-- **Insufficient funds:** `402 INSUFFICIENT_BALANCE` before any provider work.
+- **Before provider work:** an atomic transaction holds the conservative maximum
+  from available balance (`balance_vnd - held_vnd`). The hold is not a debit or
+  ledger entry.
+- **On success:** one transaction settles measured price at or below the hold,
+  releases the remainder, writes one `charge` ledger row, and advances usage.
+- **On provider failure:** the hold is released without a charge ledger row and
+  the usage counter is unchanged.
+- **Crash recovery:** expired request holds are released; STT holds settle from
+  the persisted audio-duration checkpoint. The sweeper runs every five minutes.
+- **Insufficient funds:** `402 INSUFFICIENT_BALANCE` before provider work.
 
 ```json
 {
@@ -108,14 +121,16 @@ through these metered endpoints.
   "sku": "translate.message",
   "unit": "request | second",
   "base_vnd": 20,
-  "per_block_vnd": 7,
-  "block_chars": 100
+  "min_fee_vnd": 10,
+  "input_vnd_per_1k": 70,
+  "output_vnd_per_1k": 0,
+  "vnd_per_second": 0,
+  "vnd_per_image": 0
 }
 ```
 
-`per_block_vnd` and `block_chars` are 0 for a flat price. For `unit: "second"`,
-`base_vnd` is the price of one second. `enabled` is false when the PayOS keys
-are not set.
+The values come from the active database price version. `enabled` is false when
+PayOS keys are not set.
 
 ### `GET /v1/billing/plans` (public, deprecated)
 
@@ -181,6 +196,18 @@ The wallet config, the current balance, the last 50 top-up orders and the last
 `sku`/`metric`/`units` are set for charges and refunds (`sku` is null on rows
 from before the price book); `order_code` for top-ups. Each charge also stores
 the price-book version in the database (`wallet_ledger.price_version`).
+
+### `GET /v1/billing/usage?cursor=&sku=&from=&to=` (Bearer)
+
+Owner-scoped itemized usage, newest first, 50 rows per page. `cursor` is the
+opaque `next_cursor` from the prior response; `sku` and ISO dates are optional.
+Each row has operation, surface, status, easy-to-read size (`chars`, `seconds`,
+or `images`), final VND charge, and timestamps. It never includes request text,
+email/contact labels, provider credentials, or provider USD cost.
+
+`GET /v1/billing/usage/:id` adds `input_tokens`, `output_tokens`,
+`provider_calls`, and `price_version`, still without user content or provider
+cost. A foreign or missing id returns 404.
 
 ### `POST /v1/billing/checkout` (Bearer)
 

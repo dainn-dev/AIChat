@@ -45,11 +45,10 @@ Production refuses to boot unless these safeguards are explicit:
 ## 3. Wallet prices and providers
 
 - [ ] Review `WALLET_MIN_TOPUP_VND`, `WALLET_MAX_TOPUP_VND`,
-  `WALLET_TOPUP_STEP_VND`, and the price book version and SKU prices in
-  `src/wallet/price-book.ts`. Remove stale `WALLET_PRICE_*` lines from the
-  production env (they are ignored). Compare
+  `WALLET_TOPUP_STEP_VND`, and active immutable rows in `price_book`. Remove stale
+  `WALLET_PRICE_*` lines from production env (they are ignored). Compare
   `GET /v1/billing/config`, the portal Wallet/Pricing pages, and the displayed
-  per-action prices. Confirm production has `WALLET_CHARGING_ENABLED=true`.
+  per-unit prices. Confirm production has `WALLET_CHARGING_ENABLED=true`.
 - [ ] Set PayOS client, API and checksum keys through the secret manager.
   Register `https://<api>/v1/billing/payos/webhook`; verify the webhook and a
   browser return to `/billing/orders/<code>`.
@@ -61,9 +60,10 @@ Production refuses to boot unless these safeguards are explicit:
   password-reset and payment-receipt delivery without logging links or tokens.
 - [ ] Set Google web/mobile client IDs and verify the production redirect/origin
   configuration.
-- [ ] Set LLM, embedding and STT keys/models in the secret manager. Confirm
-  `LLM_PRICES` and `STT_PRICE_PER_HOUR_USD` for internal provider-cost
-  accounting; these values must not create a second customer debit.
+- [ ] Insert and review versioned `provider_prices` rows for every active LLM/STT
+  model; do not use legacy `LLM_PRICES` or `STT_PRICE_PER_HOUR_USD` for billing.
+  Run `npm run billing:daily-report -- --date=<UTC-date>` and investigate each
+  alert. Follow `docs/billing-reconciliation.md` for monthly invoice checks.
 - [ ] Test a successful charge, exact provider-failure refund, concurrent
   insufficient-balance rejection, STT final affordable block, and settlement
   of unused STT seconds against a production-shaped database.

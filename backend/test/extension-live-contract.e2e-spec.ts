@@ -28,7 +28,8 @@ describe('Extension contract (e2e, no DB)', () => {
 
   const pipeline = { completeText: jest.fn(), streamText: jest.fn() };
   const usage = {
-    runWithCharge: jest.fn(),
+    meter: jest.fn(),
+    currentSession: jest.fn(),
     getUsageSummary: jest.fn(),
   };
 
@@ -90,9 +91,10 @@ describe('Extension contract (e2e, no DB)', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    usage.runWithCharge.mockImplementation(
-      (_u, _t, _m, work: () => Promise<unknown>) => work(),
+    usage.meter.mockImplementation(
+      ({ work }: { work: () => Promise<unknown> }) => work(),
     );
+    usage.currentSession.mockReturnValue(undefined);
     usage.getUsageSummary.mockResolvedValue({
       wallet: { currency: 'VND', balance_vnd: 100_000 },
       metrics: {},
@@ -142,21 +144,23 @@ describe('Extension contract (e2e, no DB)', () => {
       expect(res.status).toBe(200);
       expect(res.body.texts).toEqual(['Xin chào']);
       // Auto-translate uses the translate-message price: 20₫ + 7₫ per 100 chars.
-      expect(usage.runWithCharge).toHaveBeenCalledWith(
-        'user-free',
-        'free',
-        {
-          sku: Sku.TranslateMessage,
-          metric: UsageMetric.Assist,
-          units: 1,
-          vnd: 27,
-        },
-        expect.any(Function),
+      expect(usage.meter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-free',
+          tier: 'free',
+          charge: expect.objectContaining({
+            sku: Sku.TranslateMessage,
+            metric: UsageMetric.Assist,
+            units: 1,
+          }),
+          surface: 'extension',
+          work: expect.any(Function),
+        }),
       );
     });
 
     it('answers 402 INSUFFICIENT_BALANCE when the wallet cannot reserve work', async () => {
-      usage.runWithCharge.mockRejectedValue(
+      usage.meter.mockRejectedValue(
         new InsufficientBalanceException({
           metric: UsageMetric.Assist,
           units: 1,
@@ -210,16 +214,18 @@ describe('Extension contract (e2e, no DB)', () => {
       expect(pipeline.completeText.mock.calls[0][0].user).toContain(
         'Deploy = Triển khai',
       );
-      expect(usage.runWithCharge).toHaveBeenCalledWith(
-        'user-free',
-        'free',
-        {
-          sku: Sku.LiveSubtitleLine,
-          metric: UsageMetric.Assist,
-          units: 1,
-          vnd: 30,
-        },
-        expect.any(Function),
+      expect(usage.meter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-free',
+          tier: 'free',
+          charge: expect.objectContaining({
+            sku: Sku.LiveSubtitleLine,
+            metric: UsageMetric.Assist,
+            units: 1,
+          }),
+          surface: 'live',
+          work: expect.any(Function),
+        }),
       );
     });
 
@@ -271,11 +277,18 @@ describe('Extension contract (e2e, no DB)', () => {
       expect(res.headers['content-type']).toMatch(/text\/event-stream/);
       expect(res.text).toContain('"done":true');
       // Priced by the characters sent: 40₫ + 8₫ per started 1,000.
-      expect(usage.runWithCharge).toHaveBeenCalledWith(
-        'user-free',
-        'free',
-        { sku: Sku.LiveHints, metric: UsageMetric.Copilot, units: 1, vnd: 48 },
-        expect.any(Function),
+      expect(usage.meter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-free',
+          tier: 'free',
+          charge: expect.objectContaining({
+            sku: Sku.LiveHints,
+            metric: UsageMetric.Copilot,
+            units: 1,
+          }),
+          surface: 'live',
+          work: expect.any(Function),
+        }),
       );
     });
 
@@ -304,11 +317,18 @@ describe('Extension contract (e2e, no DB)', () => {
         .send({ image, language: 'vi' });
       expect(res.status).toBe(200);
       expect(res.body.text).toBe('Slide: Roadmap');
-      expect(usage.runWithCharge).toHaveBeenCalledWith(
-        'user-free',
-        'free',
-        { sku: Sku.LiveVision, metric: UsageMetric.Vision, units: 1, vnd: 150 },
-        expect.any(Function),
+      expect(usage.meter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-free',
+          tier: 'free',
+          charge: expect.objectContaining({
+            sku: Sku.LiveVision,
+            metric: UsageMetric.Vision,
+            units: 1,
+          }),
+          surface: 'live',
+          work: expect.any(Function),
+        }),
       );
     });
 

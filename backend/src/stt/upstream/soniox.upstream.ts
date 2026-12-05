@@ -27,7 +27,9 @@ export function sonioxConfig(
     enable_speaker_diarization: true,
     enable_language_identification: true,
   };
-  if (cfg.twoWay) {
+  if (cfg.mode === 'transcribe') {
+    if (cfg.from !== 'auto') out.language_hints = [cfg.from];
+  } else if (cfg.twoWay) {
     out.language_hints = [cfg.from, cfg.to];
     out.translation = {
       type: 'two_way',

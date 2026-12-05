@@ -37,9 +37,7 @@ function build() {
     chat: jest.fn().mockResolvedValue('chat'),
   };
   const usage = {
-    runWithCharge: jest.fn(
-      async (_u: string, _t: unknown, _m: unknown, fn: () => unknown) => fn(),
-    ),
+    meter: jest.fn(async (request: { work: () => unknown }) => request.work()),
     getUsageSummary: jest.fn().mockResolvedValue(USAGE),
   };
   const conversations = {
@@ -170,7 +168,7 @@ describe('KeyboardService.proofread', () => {
       { text: 'helo' },
       { source: AiSource.Keyboard, userId: 'user-1' },
     );
-    expect(usage.runWithCharge).toHaveBeenCalled();
+    expect(usage.meter).toHaveBeenCalled();
     expect(res).toEqual({ text: 'hello', usage: USAGE });
   });
 
@@ -196,7 +194,7 @@ describe('KeyboardService.summarize', () => {
       { text: 'long', lang: OutputLang.Vi },
       { source: AiSource.Keyboard, userId: 'user-1' },
     );
-    expect(usage.runWithCharge).toHaveBeenCalled();
+    expect(usage.meter).toHaveBeenCalled();
     expect(res).toEqual({ text: '- point', usage: USAGE });
   });
 
@@ -223,7 +221,7 @@ describe('KeyboardService.compose', () => {
       { instruction: 'thank landlord', tone: Tone.Formal, lang: OutputLang.En },
       { source: AiSource.Keyboard, userId: 'user-1' },
     );
-    expect(usage.runWithCharge).toHaveBeenCalled();
+    expect(usage.meter).toHaveBeenCalled();
     expect(res).toEqual({ text: 'Dear landlord', usage: USAGE });
   });
 
@@ -248,7 +246,7 @@ describe('KeyboardService.chat', () => {
       { turns: messages, lang: OutputLang.En },
       { source: AiSource.Keyboard, userId: 'user-1' },
     );
-    expect(usage.runWithCharge).toHaveBeenCalled();
+    expect(usage.meter).toHaveBeenCalled();
     expect(conversations.persistKeyboardCapture).not.toHaveBeenCalled();
     expect(res).toEqual({ text: 'Hello!', usage: USAGE });
   });

@@ -3,19 +3,31 @@ import { Tier } from '../common/tiers';
 import { InsufficientBalanceException } from '../wallet/exceptions/insufficient-balance.exception';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
-import { secondPriceVnd, Sku, speechCharge } from '../wallet/price-book';
+import { Charge, secondPriceVnd, speechCharge } from '../wallet/price-book';
 import { BYTES_PER_SECOND } from './upstream/stt-upstream';
 
 const METRIC = UsageMetric.SttSeconds;
-/** Live speech with translation (Soniox translates in the same stream). */
-const PRICE_PER_SECOND = secondPriceVnd(Sku.SpeechTranslate);
 
 export interface SttMeterOptions {
   /** Seconds reserved at a time. */
   blockSeconds?: number;
   /** Reserve the next block this many seconds before the current one ends. */
   prefetchSeconds?: number;
-  pricePerHourMicroUsd?: number;
+  sessionMeter?: Pick<
+    UsageService,
+    | 'createSessionHold'
+    | 'getPriceVersion'
+    | 'increaseSessionHold'
+    | 'recordSessionAudio'
+    | 'settleSession'
+    | 'runInSession'
+  >;
+  /** Selects the session SKU (transcribe vs translated speech). */
+  chargeForSeconds?: (seconds: number) => Charge;
+  /** Provider/model whose `provider_prices.audio_usd_per_hour` prices the session's audio cost. */
+  audioProvider?: { provider: string; model: string };
+  /** Price version pinned when the session object is created. */
+  priceVersion?: Promise<string>;
   now?: () => Date;
 }
 
@@ -29,6 +41,7 @@ export class SttMeter {
   private readonly block: number;
   private readonly prefetch: number;
   private readonly now: () => Date;
+  private readonly chargeForSeconds: (seconds: number) => Charge;
   private bytes = 0;
   private reserved = 0;
   /** Each reservation with its time, so refunds use the same accounting period. */
@@ -38,11 +51,14 @@ export class SttMeter {
   private unavailable = false;
   private lastBalanceError?: InsufficientBalanceException;
   private settled = false;
+  private usageEventId?: string;
+  private priceVersion?: string;
+  private lastCheckpointSecond = 0;
 
   constructor(
     private readonly usage: Pick<
       UsageService,
-      'reserve' | 'release' | 'getUsageSummary' | 'recordSpend'
+      'reserve' | 'release' | 'getUsageSummary'
     >,
     private readonly userId: string,
     private readonly tier: Tier,
@@ -51,17 +67,34 @@ export class SttMeter {
     this.block = options.blockSeconds ?? 15;
     this.prefetch = options.prefetchSeconds ?? 5;
     this.now = options.now ?? (() => new Date());
+    this.chargeForSeconds = options.chargeForSeconds ?? speechCharge;
   }
 
   /** Reserves the first block. Throws HTTP 402 when no second is affordable. */
   async start(): Promise<null> {
+    if (this.options.sessionMeter) {
+      const initial = this.chargeForSeconds(this.block);
+      this.priceVersion = this.options.priceVersion
+        ? await this.options.priceVersion
+        : await this.options.sessionMeter.getPriceVersion(initial.sku);
+      this.usageEventId = await this.options.sessionMeter.createSessionHold(
+        this.userId,
+        this.tier,
+        initial,
+        'stt',
+        this.now(),
+        this.priceVersion,
+      );
+      this.add_(this.now(), this.block);
+      return null;
+    }
     if (!(await this.reserveNext())) {
       throw (
         this.lastBalanceError ??
         new InsufficientBalanceException({
           metric: METRIC,
           units: 1,
-          requiredVnd: PRICE_PER_SECOND,
+          requiredVnd: secondPriceVnd(this.chargeForSeconds(1).sku),
           balanceVnd: 0,
         })
       );
@@ -73,6 +106,24 @@ export class SttMeter {
   /** Seconds of audio received so far. */
   get usedSeconds(): number {
     return this.bytes / BYTES_PER_SECOND;
+  }
+
+  get eventId(): string | undefined {
+    return this.usageEventId;
+  }
+
+  /** Runs provider-side work (including Deepgram translations) in this session event. */
+  runInSession<T>(work: () => Promise<T>): Promise<T> {
+    if (!this.options.sessionMeter || !this.usageEventId) return work();
+    return this.options.sessionMeter.runInSession(
+      this.usageEventId,
+      this.userId,
+      this.tier,
+      this.chargeForSeconds(1),
+      'stt',
+      work,
+      this.priceVersion,
+    );
   }
 
   /** True when metering failed for a reason other than insufficient funds. */
@@ -93,6 +144,40 @@ export class SttMeter {
     // Never account or forward bytes beyond an already exhausted reservation.
     if ((this.exhausted || this.pending) && used > this.reserved) return false;
     this.bytes = nextBytes;
+    if (this.options.sessionMeter && this.usageEventId) {
+      const secondsToReserve = Math.max(
+        0,
+        Math.ceil(used + this.prefetch) - this.reserved,
+      );
+      if (secondsToReserve > 0) {
+        this.pending = this.reserveSessionSeconds(secondsToReserve)
+          .catch((err: unknown) => {
+            this.exhausted = true;
+            this.unavailable = true;
+            this.logger.error(
+              `Failed to reserve speech hold for ${this.userId}`,
+              err instanceof Error ? err.stack : String(err),
+            );
+          })
+          .finally(() => (this.pending = undefined));
+      }
+      const wholeSeconds = Math.floor(this.usedSeconds);
+      if (wholeSeconds >= this.lastCheckpointSecond + 60) {
+        this.lastCheckpointSecond = Math.floor(wholeSeconds / 60) * 60;
+        void this.options.sessionMeter
+          .recordSessionAudio(
+            this.usageEventId,
+            this.lastCheckpointSecond * 1000,
+          )
+          .catch((err: unknown) =>
+            this.logger.error(
+              `Failed to checkpoint speech audio for ${this.userId}`,
+              err instanceof Error ? err.stack : String(err),
+            ),
+          );
+      }
+      return true;
+    }
     if (
       !this.exhausted &&
       !this.pending &&
@@ -121,27 +206,40 @@ export class SttMeter {
     if (this.settled) return;
     this.settled = true;
     await this.pending;
+    if (this.options.sessionMeter && this.usageEventId) {
+      await this.options.sessionMeter.recordSessionAudio(
+        this.usageEventId,
+        Math.ceil(this.usedSeconds * 1000),
+      );
+      await this.options.sessionMeter.settleSession(
+        this.usageEventId,
+        this.options.audioProvider,
+      );
+      return;
+    }
     let unused = this.reserved - Math.ceil(this.usedSeconds);
     for (let i = this.blocks.length - 1; i >= 0 && unused > 0; i--) {
       const take = Math.min(unused, this.blocks[i].seconds);
       await this.usage.release(
         this.userId,
-        speechCharge(take),
+        this.chargeForSeconds(take),
         this.blocks[i].at,
       );
       unused -= take;
     }
-    const price = this.options.pricePerHourMicroUsd ?? 0;
-    if (price > 0 && this.usedSeconds > 0) {
-      await this.usage
-        .recordSpend(this.userId, (this.usedSeconds / 3600) * price)
-        .catch((err: unknown) =>
-          this.logger.error(
-            `Failed to record speech spend for ${this.userId}`,
-            err instanceof Error ? err.stack : String(err),
-          ),
-        );
-    }
+  }
+
+  private async reserveSessionSeconds(seconds: number): Promise<void> {
+    if (!this.options.sessionMeter || !this.usageEventId) return;
+    const at = this.now();
+    await this.options.sessionMeter.increaseSessionHold(
+      this.usageEventId,
+      this.userId,
+      this.tier,
+      this.chargeForSeconds(seconds),
+      at,
+    );
+    this.add_(at, seconds);
   }
 
   /** Reserves a full block, or a smaller block affordable by the wallet. */
@@ -151,7 +249,7 @@ export class SttMeter {
       await this.usage.reserve(
         this.userId,
         this.tier,
-        speechCharge(this.block),
+        this.chargeForSeconds(this.block),
         at,
       );
       this.add_(at, this.block);
@@ -164,14 +262,14 @@ export class SttMeter {
     const balanceVnd = await this.walletBalance();
     const affordable = Math.min(
       this.block,
-      Math.floor(balanceVnd / PRICE_PER_SECOND),
+      Math.floor(balanceVnd / secondPriceVnd(this.chargeForSeconds(1).sku)),
     );
     if (affordable <= 0) return false;
     try {
       await this.usage.reserve(
         this.userId,
         this.tier,
-        speechCharge(affordable),
+        this.chargeForSeconds(affordable),
         at,
       );
       this.add_(at, affordable);

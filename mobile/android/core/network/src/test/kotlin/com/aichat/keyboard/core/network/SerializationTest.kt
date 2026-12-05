@@ -134,6 +134,7 @@ class SerializationTest {
         assertEquals("7b0c4a3e-2f4e-4b8a-9a52-0d6f1f4a9c11", response.conversationId)
         assertNull(response.usage.repliesLimit)
         assertEquals(125_000L, response.usage.wallet.balanceVnd)
+        assertEquals(34L, response.usage.lastChargeVnd)
     }
 
     @Test

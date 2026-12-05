@@ -12,5 +12,7 @@ export interface UsageSummary {
     currency: 'VND';
     balance_vnd: number;
   };
+  /** Optional for backward compatibility; cost of the latest settled request. */
+  last_charge_vnd?: number;
   metrics: Record<UsageMetric, MetricUsage>;
 }

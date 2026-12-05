@@ -1,16 +1,17 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { ModuleRef } from '@nestjs/core';
+import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
+import { ModuleRef } from '@nestjs/core';
 import * as Sentry from '@sentry/node';
+import { Repository } from 'typeorm';
 import { LlmConfig } from '../../config/configuration';
 import { UsageService } from '../../usage/usage.service';
 import { PosthogService } from '../../observability/posthog.service';
+import { UsageContext } from '../../usage/usage-context';
+import { AiRequest } from '../entities/ai-request.entity';
 import { AiRequestType, AiSource } from '../enums/source.enum';
 
-/**
- * One audited pipeline call. Field names mirror the `ai_requests` table columns
- * (DAI-124 §2 / WS-2) so DB persistence drops in without reshaping callers.
- */
+/** One content-free audit entry for a single provider call. */
 export interface AiRequestRecord {
   userId?: string;
   conversationId?: string;
@@ -25,32 +26,21 @@ export interface AiRequestRecord {
   errorCode?: string;
 }
 
-/**
- * Records every pipeline call to the observability stack — provider, latency,
- * token counts, status (DAI-124 §1.2 FR-P7; WS-4 AC "logs provider/latency/
- * tokens to ai_requests and to Sentry/PostHog").
- *
- * Today it writes to the app log, PostHog (product analytics), and a Sentry
- * breadcrumb. Durable persistence to the `ai_requests` table is intentionally
- * a one-line addition once WS-2 ships that entity — the record shape already
- * matches the columns. See the `persist` seam below.
- */
+/** Logs provider metadata and cost; never receives request or response content. */
 @Injectable()
 export class AiRequestLogger {
   private readonly logger = new Logger(AiRequestLogger.name);
-
   private readonly prices: LlmConfig['prices'];
   private usage?: UsageService | null;
 
-  /**
-   * `UsageService` is looked up at run time, not injected: importing
-   * `UsageModule` here would make every `AiModule` host (and the DB-less
-   * `ai.e2e-spec`) need a database. Without it, spend is not recorded.
-   */
   constructor(
     private readonly posthog: PosthogService,
     @Optional() config?: ConfigService,
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional()
+    @InjectRepository(AiRequest)
+    private readonly requests?: Repository<AiRequest>,
+    @Optional() private readonly usageContext?: UsageContext,
   ) {
     this.prices = config?.get<LlmConfig>('llm')?.prices ?? {};
   }
@@ -67,10 +57,7 @@ export class AiRequestLogger {
     return this.usage;
   }
 
-  /**
-   * Cost of a call in micro-USD from `LLM_PRICES` (USD per million tokens,
-   * which is exactly micro-USD per token). 0 when the model has no price.
-   */
+  /** LLM_PRICES uses USD per million tokens, numerically micro-USD per token. */
   costMicroUsd(
     record: Pick<AiRequestRecord, 'model' | 'tokensIn' | 'tokensOut'>,
   ): number {
@@ -108,12 +95,46 @@ export class AiRequestLogger {
       data: { ...record },
     });
 
-    await this.persist(record);
+    const usageForEvent = record.userId ? this.spendRecorder() : null;
+    let cost = this.costMicroUsd(record);
+    if (usageForEvent) {
+      try {
+        cost = await usageForEvent.providerCostMicroUsd(
+          record.provider,
+          record.model,
+          record.tokensIn,
+          record.tokensOut,
+          this.usageContext?.current()?.priceVersion,
+        );
+      } catch (err) {
+        this.logger.error(
+          `Failed to load provider price for ${record.model}`,
+          err instanceof Error ? err.stack : String(err),
+        );
+      }
+    }
+    await this.persist(record, cost);
 
-    // Internal provider-cost accounting only; the customer is charged by the
-    // wallet at reservation time (`UsageService.runWithCharge`).
-    const cost = this.costMicroUsd(record);
-    const usage = cost > 0 && record.userId ? this.spendRecorder() : null;
+    // Provider accounting is separate from the one customer wallet charge.
+    if (usageForEvent) {
+      await usageForEvent
+        .recordProviderUsage({
+          tokensIn: record.tokensIn,
+          tokensOut: record.tokensOut,
+          costMicroUsd: cost,
+          provider: record.provider,
+          model: record.model,
+          errorCode: record.errorCode,
+        })
+        .catch((err: unknown) =>
+          this.logger.error(
+            `Failed to add provider usage for ${record.userId}`,
+            err instanceof Error ? err.stack : String(err),
+          ),
+        );
+    }
+
+    const usage = cost > 0 && record.userId ? usageForEvent : null;
     if (usage && record.userId) {
       await usage
         .recordSpend(record.userId, cost)
@@ -126,12 +147,34 @@ export class AiRequestLogger {
     }
   }
 
-  /**
-   * Seam for durable `ai_requests` rows. No-op until WS-2 lands the entity;
-   * then inject the repository here and insert `record`.
-   */
-  private async persist(record: AiRequestRecord): Promise<void> {
-    // TODO(WS-2): insert into `ai_requests` once the entity exists.
-    void record;
+  /** Metadata only. Anonymous calls have no user FK and are not persisted. */
+  private async persist(
+    record: AiRequestRecord,
+    costMicroUsd: number,
+  ): Promise<void> {
+    if (!this.requests || !record.userId) return;
+    try {
+      await this.requests.insert({
+        userId: record.userId,
+        usageEventId: this.usageContext?.current()?.usageEventId ?? null,
+        conversationId: record.conversationId ?? null,
+        type: record.type,
+        source: record.source,
+        provider: record.provider,
+        model: record.model,
+        tokensIn: record.tokensIn,
+        tokensOut: record.tokensOut,
+        latencyMs: record.latencyMs,
+        status: record.status,
+        errorCode: record.errorCode ?? null,
+        costMicroUsd: String(Math.round(costMicroUsd)),
+      });
+    } catch (err) {
+      // Audit persistence is best-effort and must never fail provider work.
+      this.logger.error(
+        `Failed to persist ai_request for ${record.userId}`,
+        err instanceof Error ? err.stack : String(err),
+      );
+    }
   }
 }

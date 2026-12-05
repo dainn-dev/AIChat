@@ -9,21 +9,21 @@ import { ExtensionService } from './extension.service';
 
 describe('ExtensionService', () => {
   let completeText: jest.Mock;
-  let runWithCharge: jest.Mock;
+  let meter: jest.Mock;
   let service: ExtensionService;
   const usageSummary = { replies_used: 0 };
   const user = (tier: Tier) => ({ sub: 'u1', tier }) as never;
 
   beforeEach(() => {
     completeText = jest.fn();
-    // Runs the work like the real one; refunds are covered by UsageService specs.
-    runWithCharge = jest.fn((_u, _t, _m, work: () => Promise<unknown>) =>
-      work(),
+    // Runs the work like the real one; hold release is covered by UsageService specs.
+    meter = jest.fn((request: { work: () => Promise<unknown> }) =>
+      request.work(),
     );
     service = new ExtensionService(
       { completeText } as unknown as AiPipelineService,
       {
-        runWithCharge,
+        meter,
         getUsageSummary: jest.fn().mockResolvedValue(usageSummary),
       } as unknown as UsageService,
     );
@@ -40,18 +40,18 @@ describe('ExtensionService', () => {
     });
 
     expect(res).toEqual({ texts: ['Xin chào'], usage: usageSummary });
-    // 'Hello' (5 characters) → 20₫ + 1 started hundred × 7₫.
-    expect(runWithCharge).toHaveBeenCalledWith(
-      'u1',
-      Tier.Plus,
-      {
+    expect(meter).toHaveBeenCalledWith({
+      userId: 'u1',
+      tier: Tier.Plus,
+      charge: expect.objectContaining({
         sku: Sku.TranslateMessage,
         metric: UsageMetric.Assist,
         units: 1,
-        vnd: 27,
-      },
-      expect.any(Function),
-    );
+      }),
+      estimate: expect.objectContaining({ charsIn: 5 }),
+      surface: 'extension',
+      work: expect.any(Function),
+    });
     const [prompt, type, ctx, { maxOutputTokens: maxTokens }] =
       completeText.mock.calls[0];
     expect(prompt.user).toContain('Vietnamese');
@@ -73,7 +73,7 @@ describe('ExtensionService', () => {
         auto: true,
       }),
     ).resolves.toMatchObject({ texts: ['Xin chào'] });
-    expect(runWithCharge).toHaveBeenCalledTimes(1);
+    expect(meter).toHaveBeenCalledTimes(1);
   });
 
   it('fails with AI_BAD_OUTPUT (so the quota is refunded) when only reasoning comes back', async () => {

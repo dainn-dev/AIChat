@@ -15,6 +15,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThan, Repository } from 'typeorm';
 import { User } from '../auth/entities/user.entity';
 import type { AuthConfig, BillingConfig } from '../config/configuration';
+import { UsageEvent } from '../usage/entities/usage-event.entity';
+import { UsageService } from '../usage/usage.service';
+import type { UsageHistoryQueryDto } from './dto/usage-history-query.dto';
 import { linkEmail, MailService } from '../mail/mail.service';
 import {
   WalletLedgerView,
@@ -28,6 +31,30 @@ import {
   type PaymentGateway,
   type WebhookPayment,
 } from './payment-gateway';
+
+export interface UsageHistoryItem {
+  id: string;
+  sku: string;
+  surface: string;
+  status: UsageEvent['status'];
+  charged_vnd: number;
+  size: { chars?: number; seconds?: number; images?: number };
+  created_at: string;
+  settled_at: string | null;
+}
+
+export interface UsageHistoryPage {
+  items: UsageHistoryItem[];
+  next_cursor: string | null;
+  totals: { charged_vnd: number };
+}
+
+export interface UsageHistoryDetail extends UsageHistoryItem {
+  input_tokens: number;
+  output_tokens: number;
+  provider_calls: number;
+  price_version: string;
+}
 
 export interface WalletBillingConfigView {
   currency: 'VND';
@@ -82,8 +109,11 @@ export class BillingService {
     private readonly orders: Repository<WalletTopupOrder>,
     @InjectRepository(User)
     private readonly users: Repository<User>,
+    @InjectRepository(UsageEvent)
+    private readonly usageEvents: Repository<UsageEvent>,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
     private readonly wallet: WalletService,
+    private readonly usage: UsageService,
     private readonly mail: MailService,
     config: ConfigService,
   ) {
@@ -95,22 +125,24 @@ export class BillingService {
     return this.gateway.enabled;
   }
 
-  config(): WalletBillingConfigView {
+  async config(): Promise<WalletBillingConfigView> {
+    const priceBook = await this.usage.getPublicPriceBook();
     return {
       currency: 'VND',
       enabled: this.enabled,
       min_topup_vnd: this.wallet.minTopupVnd,
       max_topup_vnd: this.wallet.maxTopupVnd,
       topup_step_vnd: this.wallet.topupStepVnd,
-      price_book_version: this.wallet.priceBookVersion,
+      price_book_version: priceBook.version,
       min_charge_vnd: MIN_CHARGE_VND,
-      prices: this.wallet.prices(),
+      prices: priceBook.prices,
     };
   }
 
   async overview(userId: string): Promise<BillingOverview> {
     await this.mustFindUser(userId);
-    const [balanceVnd, orders, transactions] = await Promise.all([
+    const [config, balanceVnd, orders, transactions] = await Promise.all([
+      this.config(),
       this.wallet.balance(userId),
       this.orders.find({
         where: { userId },
@@ -120,14 +152,156 @@ export class BillingService {
       this.wallet.history(userId, HISTORY),
     ]);
     return {
-      ...this.config(),
+      ...config,
       balance_vnd: balanceVnd,
       orders: orders.map((order) => this.view(order)),
       transactions,
     };
   }
 
-  /** Starts or reuses a checkout for an exact VND wallet top-up amount. */
+  async usageHistory(
+    userId: string,
+    query: UsageHistoryQueryDto,
+  ): Promise<UsageHistoryPage> {
+    const take = 50;
+    const params: unknown[] = [userId];
+    const where: string[] = ['user_id = $1'];
+    if (query.sku) {
+      params.push(query.sku);
+      where.push(`sku = $${params.length}`);
+    }
+    if (query.from) {
+      params.push(query.from);
+      where.push(`created_at >= $${params.length}::date`);
+    }
+    if (query.to) {
+      params.push(query.to);
+      where.push(`created_at < ($${params.length}::date + interval '1 day')`);
+    }
+    const filterParamCount = params.length;
+    if (query.cursor) {
+      let cursor: { created_at: string; id: string };
+      try {
+        cursor = JSON.parse(Buffer.from(query.cursor, 'base64url').toString());
+        if (!cursor.created_at || !cursor.id) throw new Error('invalid cursor');
+      } catch {
+        throw new BadRequestException({
+          code: 'INVALID_CURSOR',
+          message: 'Invalid usage cursor.',
+        });
+      }
+      params.push(cursor.created_at, cursor.id);
+      where.push(
+        `(created_at, id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`,
+      );
+    }
+    const rows = (await this.usageEvents.query(
+      `SELECT id, sku, surface, status, charged_vnd, chars_in, audio_ms, images,
+              created_at, settled_at
+         FROM usage_events WHERE ${where.join(' AND ')}
+        ORDER BY created_at DESC, id DESC LIMIT ${take + 1}`,
+      params,
+    )) as Array<{
+      id: string;
+      sku: string;
+      surface: string;
+      status: UsageEvent['status'];
+      charged_vnd: string | number;
+      chars_in: string | number;
+      audio_ms: string | number;
+      images: number;
+      created_at: Date;
+      settled_at: Date | null;
+    }>;
+    const hasMore = rows.length > take;
+    const selected = rows.slice(0, take);
+    const last = selected.at(-1);
+    const totalsWhere = where.slice(0, filterParamCount);
+    const totals = (await this.usageEvents.query(
+      `SELECT COALESCE(SUM(charged_vnd), 0)::text AS charged_vnd
+         FROM usage_events WHERE ${totalsWhere.join(' AND ')}`,
+      params.slice(0, filterParamCount),
+    )) as Array<{ charged_vnd: string }>;
+    return {
+      items: selected.map((row) => this.usageView(row)),
+      next_cursor:
+        hasMore && last
+          ? Buffer.from(
+              JSON.stringify({
+                created_at: last.created_at.toISOString(),
+                id: last.id,
+              }),
+            ).toString('base64url')
+          : null,
+      totals: { charged_vnd: Number(totals[0]?.charged_vnd ?? 0) },
+    };
+  }
+
+  async usageDetail(userId: string, id: string): Promise<UsageHistoryDetail> {
+    const rows = (await this.usageEvents.query(
+      `SELECT id, sku, surface, status, charged_vnd, chars_in, audio_ms, images,
+              created_at, settled_at, input_tokens, output_tokens, provider_calls, price_version
+         FROM usage_events WHERE user_id = $1 AND id = $2`,
+      [userId, id],
+    )) as Array<{
+      id: string;
+      sku: string;
+      surface: string;
+      status: UsageEvent['status'];
+      charged_vnd: string | number;
+      chars_in: string | number;
+      audio_ms: string | number;
+      images: number;
+      created_at: Date;
+      settled_at: Date | null;
+      input_tokens: string | number;
+      output_tokens: string | number;
+      provider_calls: number;
+      price_version: string;
+    }>;
+    if (!rows[0])
+      throw new NotFoundException({
+        code: 'USAGE_NOT_FOUND',
+        message: 'Usage entry not found.',
+      });
+    return {
+      ...this.usageView(rows[0]),
+      input_tokens: Number(rows[0].input_tokens),
+      output_tokens: Number(rows[0].output_tokens),
+      provider_calls: rows[0].provider_calls,
+      price_version: rows[0].price_version,
+    };
+  }
+
+  private usageView(row: {
+    id: string;
+    sku: string;
+    surface: string;
+    status: UsageEvent['status'];
+    charged_vnd: string | number;
+    chars_in: string | number;
+    audio_ms: string | number;
+    images: number;
+    created_at: Date;
+    settled_at: Date | null;
+  }): UsageHistoryItem {
+    const size: UsageHistoryItem['size'] = {};
+    if (Number(row.chars_in) > 0) size.chars = Number(row.chars_in);
+    if (Number(row.audio_ms) > 0)
+      size.seconds = Math.ceil(Number(row.audio_ms) / 1000);
+    if (row.images > 0) size.images = row.images;
+    return {
+      id: row.id,
+      sku: row.sku,
+      surface: row.surface,
+      status: row.status,
+      charged_vnd: Number(row.charged_vnd),
+      size,
+      created_at: row.created_at.toISOString(),
+      settled_at: row.settled_at?.toISOString() ?? null,
+    };
+  }
+
   async checkout(
     userId: string,
     amount: number,

@@ -81,10 +81,7 @@ export interface LlmConfig {
   tierModels: Partial<Record<'free' | 'plus' | 'pro' | 'max', string>>;
   /** Model for image input (`LLM_VISION_MODEL`); unset → the selected text model. */
   visionModel?: string;
-  /**
-   * USD per million tokens, `[input, output]`, used only for internal provider
-   * cost accounting (`LLM_PRICES` JSON). `default` applies to unlisted models.
-   */
+  /** Legacy env fallback for deployments not yet seeded into provider_prices. */
   prices: Record<string, [number, number]>;
 }
 
@@ -142,8 +139,6 @@ export interface SttConfig {
   apiKey?: string;
   sonioxModel: string;
   deepgramModel: string;
-  /** Provider price used only for internal cost accounting. */
-  pricePerHourMicroUsd: number;
   /** Concurrent streams per user (a session streams tab and mic). */
   maxStreamsPerUser: number;
 }
@@ -372,9 +367,6 @@ export default () => ({
       undefined,
     sonioxModel: process.env.STT_SONIOX_MODEL?.trim() || 'stt-rt-v4',
     deepgramModel: process.env.STT_DEEPGRAM_MODEL?.trim() || 'nova-3',
-    pricePerHourMicroUsd: Math.round(
-      (parseFloat(process.env.STT_PRICE_PER_HOUR_USD ?? '') || 0) * 1_000_000,
-    ),
     maxStreamsPerUser: toInt(process.env.STT_MAX_STREAMS_PER_USER, 2),
   } satisfies SttConfig,
   redis: {

@@ -9,6 +9,7 @@ import { AuthConfig, SttConfig } from '../config/configuration';
 import { LiveService } from '../live/live.service';
 import { InsufficientBalanceException } from '../wallet/exceptions/insufficient-balance.exception';
 import { UsageService } from '../usage/usage.service';
+import { speechCharge, Sku } from '../wallet/price-book';
 import { SttStartDto } from './dto/stt-start.dto';
 import { SttMeter } from './stt-meter';
 import { SttClose, SttServerEvent } from './stt-protocol';
@@ -83,10 +84,20 @@ export class SttRelayService {
     else this.active.delete(userId);
   }
 
-  meter(user: AuthenticatedUser): SttMeter {
+  meter(user: AuthenticatedUser, cfg: SttStreamConfig): SttMeter {
+    const sku =
+      cfg.mode === 'transcribe' ? Sku.SpeechTranscribe : Sku.SpeechTranslate;
+    const config = this.config.getOrThrow<SttConfig>('stt');
     return new SttMeter(this.usage, user.sub, user.tier, {
-      pricePerHourMicroUsd:
-        this.config.getOrThrow<SttConfig>('stt').pricePerHourMicroUsd,
+      sessionMeter: this.usage,
+      chargeForSeconds: (seconds) => speechCharge(seconds, sku),
+      audioProvider:
+        config.provider === 'soniox'
+          ? { provider: 'soniox', model: config.sonioxModel }
+          : config.provider === 'deepgram'
+            ? { provider: 'deepgram', model: config.deepgramModel }
+            : undefined,
+      priceVersion: this.usage.getPriceVersion(sku),
     });
   }
 
@@ -99,6 +110,7 @@ export class SttRelayService {
     cfg: SttStreamConfig,
     text: string,
   ): Promise<string> {
+    if (cfg.mode === 'transcribe') return Promise.resolve('');
     return this.live
       .translate(user, {
         text: text.slice(0, 2000),
@@ -242,12 +254,13 @@ export class SttSession {
       from: dto.from,
       to: dto.to,
       twoWay: dto.two_way ?? false,
+      mode: dto.mode ?? (dto.to ? 'translate' : 'transcribe'),
       terms: dto.terms ?? [],
       translationTerms: dto.translation_terms ?? [],
       endpointDelayMs: dto.endpoint_delay_ms ?? 2000,
     };
 
-    const meter = this.relay.meter(user);
+    const meter = this.relay.meter(user, this.cfg);
     let remaining: null;
     try {
       remaining = await meter.start();
@@ -305,8 +318,15 @@ export class SttSession {
   ): void {
     const ref = ++this.ref;
     this.send({ type: 'original', ref, text, ...meta });
-    if (this.upstream?.translates || !text.trim()) return;
-    const job = this.relay.translate(this.user!, this.cfg!, text).then(
+    if (
+      this.upstream?.translates ||
+      this.cfg?.mode === 'transcribe' ||
+      !text.trim()
+    )
+      return;
+    const job = this.meter!.runInSession(() =>
+      this.relay.translate(this.user!, this.cfg!, text),
+    ).then(
       (t) => ({ t }),
       (err: unknown) => ({ err }),
     );

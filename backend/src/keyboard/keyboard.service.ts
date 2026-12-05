@@ -5,6 +5,7 @@ import { RewriteMode } from '../ai/enums/rewrite-mode.enum';
 import { Tier } from '../common/tiers';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { estimateForSku } from '../usage/usage-estimate';
 import { requestCharge, Sku, totalChars } from '../wallet/price-book';
 import { AuthenticatedUser } from '../auth/jwt-payload';
 import { ConversationsService } from '../conversations/conversations.service';
@@ -56,15 +57,14 @@ export class KeyboardService {
     dto: KeyboardReplyDto,
   ): Promise<KeyboardReplyResponse> {
     const tier = user.tier;
-    const { replies, stickerTags } = await this.usage.runWithCharge(
-      user.sub,
+    const charsIn = totalChars(...dto.conversation.map((m) => m.content));
+    const { replies, stickerTags } = await this.usage.meter({
+      userId: user.sub,
       tier,
-      requestCharge(
-        UsageMetric.Reply,
-        Sku.ReplySuggest,
-        totalChars(...dto.conversation.map((m) => m.content)),
-      ),
-      () =>
+      charge: requestCharge(UsageMetric.Reply, Sku.ReplySuggest, charsIn),
+      estimate: estimateForSku(Sku.ReplySuggest, charsIn),
+      surface: 'keyboard',
+      work: () =>
         this.pipeline.generateRepliesWithStickers(
           {
             messages: dto.conversation,
@@ -79,9 +79,9 @@ export class KeyboardService {
             contactLabel: dto.contact_label,
           },
         ),
-    );
-    // Reached only on a successful generation: runWithCharge rethrows (after
-    // refunding) when the pipeline fails, so nothing is persisted then.
+    });
+    // Reached only on a successful generation: meter() releases the hold and
+    // rethrows when the pipeline fails, so nothing is persisted then.
     const [conversationId, usage] = await Promise.all([
       this.persistCapture(user, dto),
       this.snapshot(user.sub, tier),
@@ -178,12 +178,14 @@ export class KeyboardService {
     call: () => Promise<string>,
   ): Promise<KeyboardTextResponse> {
     const tier = user.tier;
-    const text = await this.usage.runWithCharge(
-      user.sub,
+    const text = await this.usage.meter({
+      userId: user.sub,
       tier,
-      requestCharge(UsageMetric.Reply, sku, chars),
-      call,
-    );
+      charge: requestCharge(UsageMetric.Reply, sku, chars),
+      estimate: estimateForSku(sku, chars),
+      surface: 'keyboard',
+      work: call,
+    });
     return { text, usage: await this.snapshot(user.sub, tier) };
   }
 

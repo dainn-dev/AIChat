@@ -51,7 +51,7 @@ object Payloads {
 
     fun refresh(access: String, refresh: String) = """{"access_token":"$access","refresh_token":"$refresh"}"""
 
-    const val USAGE = """{ "replies_used": 1, "replies_limit": null, "screenshots_used": 0, "screenshots_limit": null, "wallet": { "currency": "VND", "balance_vnd": 125000 } }"""
+    const val USAGE = """{ "replies_used": 1, "replies_limit": null, "screenshots_used": 0, "screenshots_limit": null, "wallet": { "currency": "VND", "balance_vnd": 125000 }, "last_charge_vnd": 34 }"""
 
     const val ME = """{ "user": $USER, "tier": "free", "usage": $USAGE, "settings": { "memory_opt_in": false } }"""
 

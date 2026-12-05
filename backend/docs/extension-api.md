@@ -42,10 +42,14 @@ refunded exactly if the provider fails or returns an unusable answer.
 | `/v1/live/hints` | `live.hints` | 40₫ + 8₫ / 1,000 chars of question + recent + context; silent = 0₫ |
 | `/v1/live/review` | `live.review` | 400₫ |
 | `/v1/live/vision` | `live.vision` | 150₫ |
-| `/v1/stt/stream` | `speech.translate` | 3₫ / second of audio, per stream |
+| `/v1/stt/stream` | `speech.translate` / `speech.transcribe` | 2₫/s transcription; 3₫/s one-way or two-way translation; Deepgram translation is included in the session charge |
 
-Every request costs at least 10₫. `GET /me` and metered responses expose
-`wallet.balance_vnd` and a `metrics` map with `{ used, limit: null, period }`;
+Every request first holds a conservative maximum from input length and the
+endpoint output cap, then settles the measured token/image/audio formula from
+the active database price version. The final charge never exceeds the hold;
+provider errors and silent hints release it without a charge ledger row.
+`GET /me` and metered responses expose `wallet.balance_vnd`, optional
+`last_charge_vnd`, and a `metrics` map with `{ used, limit: null, period }`;
 `used` is historical activity, not a quota.
 
 An insufficient balance returns HTTP `402 INSUFFICIENT_BALANCE`, including
@@ -247,12 +251,15 @@ in `stt_seconds` (monthly) from the audio actually received.
 Open `wss://<api host>/v1/stt/stream`. Within 5 s, send one text frame:
 
 ```json
-{ "type": "start", "token": "<access token>", "from": "auto", "to": "vi",
+{ "type": "start", "token": "<access token>", "mode": "translate", "from": "auto", "to": "vi",
   "two_way": false, "terms": ["Kafka"], "translation_terms": [{ "source": "deploy", "target": "triển khai" }],
   "endpoint_delay_ms": 2000 }
 ```
 
 - `token`: the access token. Browsers cannot set headers on a WebSocket.
+- `mode`: `transcribe` disables translation and bills `speech.transcribe`;
+  `translate` bills the translated-speech session. Omitted defaults to `translate`
+  for older clients.
 - `from`, `to`, `two_way`: as in `POST /v1/live/translate`.
 - `terms`: up to 100 words to recognize, each up to 100 chars.
 - `translation_terms`: a glossary of up to 50 pairs.

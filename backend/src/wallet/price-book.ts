@@ -139,13 +139,16 @@ export function requestCharge(
 }
 
 /** A charge for `seconds` of live speech with translation. */
-export function speechCharge(seconds: number): Charge {
+export function speechCharge(
+  seconds: number,
+  sku: Sku.SpeechTranslate | Sku.SpeechTranscribe = Sku.SpeechTranslate,
+): Charge {
   const units = Math.max(1, Math.ceil(seconds));
   return {
-    sku: Sku.SpeechTranslate,
+    sku,
     metric: UsageMetric.SttSeconds,
     units,
-    vnd: units * secondPriceVnd(Sku.SpeechTranslate),
+    vnd: units * secondPriceVnd(sku),
   };
 }
 

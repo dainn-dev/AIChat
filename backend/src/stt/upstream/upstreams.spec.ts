@@ -17,6 +17,7 @@ import {
 const cfg: SttStreamConfig = {
   from: 'en',
   to: 'vi',
+  mode: 'translate',
   twoWay: false,
   terms: ['Kafka'],
   translationTerms: [{ source: 'deploy', target: 'triển khai' }],
@@ -77,6 +78,9 @@ describe('Soniox', () => {
       language_hints: ['en', 'vi'],
       translation: { type: 'two_way', language_a: 'en', language_b: 'vi' },
     });
+    expect(
+      sonioxConfig({ ...cfg, mode: 'transcribe' }, 'k', 'm'),
+    ).not.toHaveProperty('translation');
     expect(sonioxConfig({ ...cfg, from: 'auto' }, 'k', 'm')).not.toHaveProperty(
       'language_hints',
     );

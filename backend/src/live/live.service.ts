@@ -7,6 +7,7 @@ import { AiRequestType, AiSource } from '../ai/enums/source.enum';
 import { AuthenticatedUser } from '../auth/jwt-payload';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { estimateForSku } from '../usage/usage-estimate';
 import { requestCharge, Sku, totalChars } from '../wallet/price-book';
 import {
   LiveHintsDto,
@@ -74,25 +75,37 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveTranslateDto,
   ): Promise<LiveTextResponse> {
-    const raw = await this.usage.runWithCharge(
-      user.sub,
-      user.tier,
-      requestCharge(UsageMetric.Assist, Sku.LiveSubtitleLine),
-      () =>
-        this.pipeline.completeText(
-          subtitlePrompt(
-            dto.text,
-            { from: dto.from, to: dto.to, twoWay: dto.two_way },
-            dto.terms,
-          ),
-          AiRequestType.Translate,
-          this.context(user),
-          {
-            maxOutputTokens: Math.min(2000, 400 + dto.text.length * 2),
-            temperature: 0.2,
-          },
+    const session = this.usage.currentSession();
+    const call = () =>
+      this.pipeline.completeText(
+        subtitlePrompt(
+          dto.text,
+          { from: dto.from, to: dto.to, twoWay: dto.two_way },
+          dto.terms,
         ),
-    );
+        AiRequestType.Translate,
+        this.context(user),
+        {
+          maxOutputTokens: Math.min(2000, 400 + dto.text.length * 2),
+          temperature: 0.2,
+        },
+      );
+    const raw = session
+      ? await call()
+      : await this.usage.meter({
+          userId: user.sub,
+          tier: user.tier,
+          charge: requestCharge(
+            UsageMetric.Assist,
+            Sku.LiveSubtitleLine,
+            dto.text.length,
+          ),
+          estimate: estimateForSku(Sku.LiveSubtitleLine, dto.text.length, {
+            maxOutputTokens: Math.min(2000, 400 + dto.text.length * 2),
+          }),
+          surface: 'live',
+          work: call,
+        });
     return { text: cleanTranslation(raw) };
   }
 
@@ -100,11 +113,22 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveSummaryDto,
   ): Promise<LiveTextWithUsage> {
-    const text = await this.usage.runWithCharge(
-      user.sub,
-      user.tier,
-      requestCharge(UsageMetric.Assist, Sku.LiveSummary, dto.dialogue.length),
-      async () => {
+    const text = await this.usage.meter({
+      userId: user.sub,
+      tier: user.tier,
+      charge: requestCharge(
+        UsageMetric.Assist,
+        Sku.LiveSummary,
+        dto.dialogue.length,
+      ),
+      estimate: estimateForSku(Sku.LiveSummary, dto.dialogue.length, {
+        maxOutputTokens: Math.min(
+          12_000,
+          1_500 * Math.max(1, splitDialogue(dto.dialogue).length + 1),
+        ),
+      }),
+      surface: 'live',
+      work: async () => {
         const ask = async (prompt: ReturnType<typeof summaryPrompt>) =>
           stripThinking(
             await this.pipeline.completeText(
@@ -130,7 +154,7 @@ export class LiveService {
         if (!out) throw unusableAnswer();
         return out;
       },
-    );
+    });
     return {
       text,
       usage: await this.usage.getUsageSummary(user.sub, user.tier),
@@ -141,11 +165,17 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveReviewDto,
   ): Promise<LiveReviewResponse> {
-    const review = await this.usage.runWithCharge(
-      user.sub,
-      user.tier,
-      requestCharge(UsageMetric.Copilot, Sku.LiveReview),
-      async () => {
+    const review = await this.usage.meter({
+      userId: user.sub,
+      tier: user.tier,
+      charge: requestCharge(
+        UsageMetric.Copilot,
+        Sku.LiveReview,
+        dto.dialogue.length,
+      ),
+      estimate: estimateForSku(Sku.LiveReview, dto.dialogue.length),
+      surface: 'live',
+      work: async () => {
         const raw = await this.pipeline.completeText(
           reviewPrompt(dto.preset, {
             dialogue: tailLines(dto.dialogue),
@@ -160,7 +190,7 @@ export class LiveService {
         if (!parsed) throw unusableAnswer();
         return parsed;
       },
-    );
+    });
     return {
       review,
       usage: await this.usage.getUsageSummary(user.sub, user.tier),
@@ -171,15 +201,19 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveSuggestDto,
   ): Promise<LiveSuggestResponse> {
-    const suggestions = await this.usage.runWithCharge(
-      user.sub,
-      user.tier,
-      requestCharge(
-        UsageMetric.Copilot,
-        Sku.LiveSuggest,
-        totalChars(dto.question, dto.recent, dto.context, dto.draft),
-      ),
-      async () => {
+    const charsIn = totalChars(
+      dto.question,
+      dto.recent,
+      dto.context,
+      dto.draft,
+    );
+    const suggestions = await this.usage.meter({
+      userId: user.sub,
+      tier: user.tier,
+      charge: requestCharge(UsageMetric.Copilot, Sku.LiveSuggest, charsIn),
+      estimate: estimateForSku(Sku.LiveSuggest, charsIn),
+      surface: 'live',
+      work: async () => {
         const raw = await this.pipeline.completeText(
           suggestPrompt(dto.preset, langs(dto), {
             question: dto.question,
@@ -195,7 +229,7 @@ export class LiveService {
         if (!rows.length) throw unusableAnswer();
         return rows;
       },
-    );
+    });
     return {
       suggestions,
       usage: await this.usage.getUsageSummary(user.sub, user.tier),
@@ -214,15 +248,16 @@ export class LiveService {
     sink: HintSink,
   ): Promise<{ silent: boolean }> {
     try {
-      await this.usage.runWithCharge(
-        user.sub,
-        user.tier,
-        requestCharge(
-          UsageMetric.Copilot,
-          Sku.LiveHints,
-          totalChars(dto.question, dto.recent, dto.context),
-        ),
-        async () => {
+      const charsIn = totalChars(dto.question, dto.recent, dto.context);
+      await this.usage.meter({
+        userId: user.sub,
+        tier: user.tier,
+        charge: requestCharge(UsageMetric.Copilot, Sku.LiveHints, charsIn),
+        estimate: estimateForSku(Sku.LiveHints, charsIn, {
+          maxOutputTokens: 400,
+        }),
+        surface: 'live',
+        work: async () => {
           // Held back while the text could still spell the silence token.
           const gate = new SilenceGate(sink);
           const full = await this.pipeline.streamText(
@@ -240,7 +275,7 @@ export class LiveService {
           if (!answer || isSilent(answer)) throw new SilentHint();
           gate.flush();
         },
-      );
+      });
       return { silent: false };
     } catch (err) {
       if (err instanceof SilentHint) return { silent: true };
@@ -252,11 +287,13 @@ export class LiveService {
     user: AuthenticatedUser,
     dto: LiveVisionDto,
   ): Promise<LiveTextWithUsage> {
-    const text = await this.usage.runWithCharge(
-      user.sub,
-      user.tier,
-      requestCharge(UsageMetric.Vision, Sku.LiveVision),
-      async () => {
+    const text = await this.usage.meter({
+      userId: user.sub,
+      tier: user.tier,
+      charge: requestCharge(UsageMetric.Vision, Sku.LiveVision),
+      estimate: estimateForSku(Sku.LiveVision, 0, { images: 1 }),
+      surface: 'live',
+      work: async () => {
         const raw = stripThinking(
           await this.pipeline.completeText(
             visionPrompt(dto.image, dto.language),
@@ -272,7 +309,7 @@ export class LiveService {
         if (!raw) throw unusableAnswer();
         return isSilent(raw) ? '' : raw;
       },
-    );
+    });
     return {
       text,
       usage: await this.usage.getUsageSummary(user.sub, user.tier),

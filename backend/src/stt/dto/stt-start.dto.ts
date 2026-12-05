@@ -44,6 +44,10 @@ export class SttStartDto {
   to!: string;
 
   @IsOptional()
+  @IsIn(['transcribe', 'translate'])
+  mode?: 'transcribe' | 'translate';
+
+  @IsOptional()
   @IsBoolean()
   two_way?: boolean;
 

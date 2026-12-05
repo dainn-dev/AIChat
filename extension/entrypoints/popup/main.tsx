@@ -65,7 +65,12 @@ function App() {
         <section class="account">
           <div class="who">
             <span class="email" title={account.email ?? ''}>{account.email}</span>
-            {account.wallet ? <span class="plan">{account.wallet.balance_vnd.toLocaleString('vi-VN')}₫</span> : null}
+            {account.wallet ? (
+              <span class="plan">
+                {account.wallet.balance_vnd.toLocaleString('vi-VN')}₫
+                {account.lastChargeVnd != null ? ` · last −${account.lastChargeVnd.toLocaleString('vi-VN')}₫` : ''}
+              </span>
+            ) : null}
           </div>
           <div class="links">
             <button class="link" onClick={() => openTab(BILLING_URL)}>Wallet</button>

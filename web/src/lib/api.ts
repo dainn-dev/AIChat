@@ -12,7 +12,10 @@ export class ApiError extends Error {
   }
 }
 
-const BASE = (process.env.BACKEND_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+const BASE = (process.env.BACKEND_URL ?? "http://localhost:3000").replace(
+  /\/+$/,
+  "",
+);
 
 /**
  * Calls the backend from the server. `token` is the user's access token.
@@ -27,7 +30,9 @@ export async function api<T>(
     res = await fetch(`${BASE}${path}`, {
       method: init.method ?? (init.body === undefined ? "GET" : "POST"),
       headers: {
-        ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(init.body !== undefined
+          ? { "content-type": "application/json" }
+          : {}),
         ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -35,15 +40,24 @@ export async function api<T>(
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    throw new ApiError(503, "NETWORK_ERROR", "The service is unreachable. Try again in a moment.");
+    throw new ApiError(
+      503,
+      "NETWORK_ERROR",
+      "The service is unreachable. Try again in a moment.",
+    );
   }
   if (res.status === 204) return undefined as T;
-  const body = (await res.json().catch(() => null)) as
-    | { error?: { code?: string; message?: string; details?: unknown } }
-    | null;
+  const body = (await res.json().catch(() => null)) as {
+    error?: { code?: string; message?: string; details?: unknown };
+  } | null;
   if (!res.ok) {
     const e = body?.error;
-    throw new ApiError(res.status, e?.code ?? "ERROR", e?.message ?? "Something went wrong.", e?.details);
+    throw new ApiError(
+      res.status,
+      e?.code ?? "ERROR",
+      e?.message ?? "Something went wrong.",
+      e?.details,
+    );
   }
   return body as T;
 }
@@ -76,7 +90,14 @@ export interface MetricUsage {
   period: "day" | "month";
 }
 
-export type Metric = "reply" | "screenshot" | "assist" | "copilot" | "vision" | "stt_seconds" | "tts_chars";
+export type Metric =
+  | "reply"
+  | "screenshot"
+  | "assist"
+  | "copilot"
+  | "vision"
+  | "stt_seconds"
+  | "tts_chars";
 
 export interface WalletBalance {
   currency: "VND";
@@ -89,6 +110,7 @@ export interface Me {
   usage: {
     wallet: WalletBalance;
     metrics: Partial<Record<Metric, MetricUsage>>;
+    last_charge_vnd?: number;
   };
   settings: { memory_opt_in: boolean; training_opt_in: boolean };
 }
@@ -124,9 +146,12 @@ export interface WalletPrice {
   /** `request`: one charge per call; `second`: per second of audio. */
   unit: "request" | "second";
   base_vnd: number;
-  /** Added per started block of `block_chars` characters; 0 = flat. */
-  per_block_vnd: number;
-  block_chars: number;
+  /** Cost-plus formula dimensions used for final settlement estimates. */
+  min_fee_vnd: number;
+  input_vnd_per_1k: number;
+  output_vnd_per_1k: number;
+  vnd_per_second: number;
+  vnd_per_image: number;
 }
 
 export interface WalletBillingConfig {
@@ -151,7 +176,12 @@ export interface Order {
   checkout_url: string | null;
 }
 
-export type WalletLedgerReason = "topup" | "charge" | "refund" | "admin" | "migration";
+export type WalletLedgerReason =
+  | "topup"
+  | "charge"
+  | "refund"
+  | "admin"
+  | "migration";
 
 export interface WalletLedgerEntry {
   id: string;
@@ -164,6 +194,30 @@ export interface WalletLedgerEntry {
   order_code: number | null;
   note: string | null;
   created_at: string;
+}
+
+export interface UsageHistoryItem {
+  id: string;
+  sku: Sku;
+  surface: string;
+  status: "held" | "settled" | "released" | "expired";
+  charged_vnd: number;
+  size: { chars?: number; seconds?: number; images?: number };
+  created_at: string;
+  settled_at: string | null;
+}
+
+export interface UsageHistoryPage {
+  items: UsageHistoryItem[];
+  next_cursor: string | null;
+  totals: { charged_vnd: number };
+}
+
+export interface UsageHistoryDetail extends UsageHistoryItem {
+  input_tokens: number;
+  output_tokens: number;
+  provider_calls: number;
+  price_version: string;
 }
 
 export interface BillingOverview extends WalletBillingConfig {

@@ -16,7 +16,8 @@ import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { Tier } from '../common/tiers';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
-import { requestCharge, Sku } from '../wallet/price-book';
+import { estimateForSku } from '../usage/usage-estimate';
+import { requestCharge, Sku, totalChars } from '../wallet/price-book';
 import { MEMORY_EXTRACTION_QUEUE, MemoryQueue } from '../memory/memory-queue';
 import { enforceMessageRetention } from '../conversations/message-retention';
 import { CreateScreenshotDto } from './dto/create-screenshot.dto';
@@ -136,11 +137,14 @@ export class ScreenshotsService {
 
     // The analysis is the charged step (one `chat.analyze`, counted in the
     // `screenshot` usage history); a provider failure refunds it.
-    const analysis = await this.usage.runWithCharge(
+    const charsIn = totalChars(...messages.map((message) => message.content));
+    const analysis = await this.usage.meter({
       userId,
       tier,
-      requestCharge(UsageMetric.Screenshot, Sku.ChatAnalyze),
-      () =>
+      charge: requestCharge(UsageMetric.Screenshot, Sku.ChatAnalyze, charsIn),
+      estimate: estimateForSku(Sku.ChatAnalyze, charsIn, { images: 1 }),
+      surface: source === AiSource.Share ? 'share' : 'screenshot',
+      work: () =>
         this.pipeline.analyze(
           { messages },
           {
@@ -149,7 +153,7 @@ export class ScreenshotsService {
             conversationId: conversationId ?? undefined,
           },
         ),
-    );
+    });
     return {
       ...analysis,
       usage: await this.usage.getUsageSummary(userId, tier),

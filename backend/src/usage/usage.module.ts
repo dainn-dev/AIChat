@@ -1,9 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ScheduleModule } from '@nestjs/schedule';
 import { WalletModule } from '../wallet/wallet.module';
 import { SpendCounter } from './entities/spend-counter.entity';
+import { UsageEvent } from './entities/usage-event.entity';
 import { UsageCounter } from './entities/usage-counter.entity';
+import { UsageContext } from './usage-context';
 import { UsageService } from './usage.service';
+import { UsageHoldSweeper } from './usage-hold-sweeper';
 
 /**
  * Cross-cutting wallet metering and historical usage module (WS-6). Exports
@@ -12,10 +16,11 @@ import { UsageService } from './usage.service';
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UsageCounter, SpendCounter]),
+    ScheduleModule.forRoot(),
+    TypeOrmModule.forFeature([UsageCounter, SpendCounter, UsageEvent]),
     WalletModule,
   ],
-  providers: [UsageService],
-  exports: [UsageService],
+  providers: [UsageService, UsageContext, UsageHoldSweeper],
+  exports: [UsageService, UsageContext],
 })
 export class UsageModule {}

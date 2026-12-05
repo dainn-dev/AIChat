@@ -6,7 +6,9 @@ import {
   HttpStatus,
   Param,
   ParseIntPipe,
+  ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -15,10 +17,13 @@ import { AuthenticatedUser } from '../auth/jwt-payload';
 import {
   BillingOverview,
   BillingService,
+  UsageHistoryDetail,
+  UsageHistoryPage,
   WalletBillingConfigView,
   WalletTopupOrderView,
 } from './billing.service';
 import { CheckoutDto } from './dto/checkout.dto';
+import { UsageHistoryQueryDto } from './dto/usage-history-query.dto';
 
 /** Wallet top-ups and PayOS webhook (`docs/billing-api.md`). */
 @Controller('v1/billing')
@@ -27,14 +32,32 @@ export class BillingController {
 
   /** Public pricing and permitted top-up range. */
   @Get('config')
-  config(): WalletBillingConfigView {
+  async config(): Promise<WalletBillingConfigView> {
     return this.billing.config();
   }
 
   /** @deprecated Compatibility endpoint for old portal builds. */
   @Get('plans')
-  plans(): WalletBillingConfigView & { plans: [] } {
-    return { ...this.billing.config(), plans: [] };
+  async plans(): Promise<WalletBillingConfigView & { plans: [] }> {
+    return { ...(await this.billing.config()), plans: [] };
+  }
+
+  @Get('usage')
+  @UseGuards(JwtAuthGuard)
+  usageHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: UsageHistoryQueryDto,
+  ): Promise<UsageHistoryPage> {
+    return this.billing.usageHistory(user.sub, query);
+  }
+
+  @Get('usage/:id')
+  @UseGuards(JwtAuthGuard)
+  usageDetail(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<UsageHistoryDetail> {
+    return this.billing.usageDetail(user.sub, id);
   }
 
   @Get()

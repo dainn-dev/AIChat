@@ -104,6 +104,125 @@ export class WalletService {
     }));
   }
 
+  async availableBalance(userId: string): Promise<number> {
+    const rows = (await this.dataSource.query(
+      `SELECT (balance_vnd - held_vnd)::text AS available_vnd
+         FROM wallets WHERE user_id = $1`,
+      [userId],
+    )) as Array<{ available_vnd: string }>;
+    return Number(rows[0]?.available_vnd ?? 0);
+  }
+
+  /** Atomically reserve wallet funds without creating a ledger row. */
+  async hold(
+    manager: EntityManager,
+    userId: string,
+    amountVnd: number,
+    charge: Pick<Charge, 'metric' | 'units'>,
+  ): Promise<number> {
+    if (!this.cfg.chargingEnabled) return amountVnd;
+    await manager.query(
+      `INSERT INTO wallets (user_id, balance_vnd, held_vnd)
+       VALUES ($1, 0, 0) ON CONFLICT DO NOTHING`,
+      [userId],
+    );
+    const result = await manager.query(
+      `UPDATE wallets
+          SET held_vnd = held_vnd + $2, updated_at = now()
+        WHERE user_id = $1 AND balance_vnd - held_vnd >= $2
+        RETURNING (balance_vnd - held_vnd)::text AS available_vnd`,
+      [userId, amountVnd],
+    );
+    const rows = (Array.isArray(result?.[0]) ? result[0] : result) as Array<{
+      available_vnd: string;
+    }>;
+    if (!rows.length) {
+      const balanceResult = await manager.query(
+        `SELECT (balance_vnd - held_vnd)::text AS available_vnd
+           FROM wallets WHERE user_id = $1`,
+        [userId],
+      );
+      const balanceRows = (
+        Array.isArray(balanceResult?.[0]) ? balanceResult[0] : balanceResult
+      ) as Array<{ available_vnd: string }>;
+      throw new InsufficientBalanceException({
+        metric: charge.metric,
+        units: charge.units,
+        requiredVnd: amountVnd,
+        balanceVnd: Number(balanceRows[0]?.available_vnd ?? 0),
+      });
+    }
+    return Number(rows[0].available_vnd);
+  }
+
+  /** Release a hold without debiting balance or writing a ledger row. */
+  async releaseHold(
+    manager: EntityManager,
+    userId: string,
+    amountVnd: number,
+  ): Promise<void> {
+    if (!this.cfg.chargingEnabled) return;
+    const result = await manager.query(
+      `UPDATE wallets
+          SET held_vnd = held_vnd - $2, updated_at = now()
+        WHERE user_id = $1 AND held_vnd >= $2
+        RETURNING held_vnd::text AS held_vnd`,
+      [userId, amountVnd],
+    );
+    const rows = (Array.isArray(result?.[0]) ? result[0] : result) as unknown[];
+    if (!rows.length)
+      throw new Error(`Wallet hold missing for release (${userId})`);
+  }
+
+  /** Settle one held usage event into one final charge ledger row. */
+  async settleHold(
+    manager: EntityManager,
+    userId: string,
+    heldVnd: number,
+    chargedVnd: number,
+    charge: Pick<Charge, 'sku' | 'metric' | 'units' | 'vnd'>,
+    usageEventId: string,
+    priceVersion = PRICE_BOOK_VERSION,
+  ): Promise<number> {
+    if (chargedVnd < 0 || chargedVnd > heldVnd) {
+      throw new Error('Settled charge must be between zero and held amount');
+    }
+    if (!this.cfg.chargingEnabled) return chargedVnd;
+    const result = await manager.query(
+      `UPDATE wallets
+          SET balance_vnd = balance_vnd - $3,
+              held_vnd = held_vnd - $2,
+              updated_at = now()
+        WHERE user_id = $1 AND held_vnd >= $2 AND balance_vnd >= $3
+        RETURNING balance_vnd::text AS balance_vnd`,
+      [userId, heldVnd, chargedVnd],
+    );
+    const rows = (Array.isArray(result?.[0]) ? result[0] : result) as Array<{
+      balance_vnd: string;
+    }>;
+    if (!rows.length)
+      throw new Error(`Wallet hold missing for settlement (${userId})`);
+    if (chargedVnd > 0) {
+      await manager.query(
+        `INSERT INTO wallet_ledger
+           (user_id, delta_vnd, balance_after_vnd, reason, sku, metric,
+            units, price_version, usage_event_id)
+         VALUES ($1, $2, $3, 'charge', $4, $5, $6, $7, $8)`,
+        [
+          userId,
+          -chargedVnd,
+          rows[0].balance_vnd,
+          charge.sku,
+          charge.metric,
+          charge.units,
+          priceVersion,
+          usageEventId,
+        ],
+      );
+    }
+    return chargedVnd;
+  }
+
   /** Debit before provider work. Caller owns the surrounding transaction. */
   async charge(
     manager: EntityManager,

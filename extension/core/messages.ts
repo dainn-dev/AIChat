@@ -8,6 +8,7 @@ export interface AccountStatus {
   tier: 'free' | 'plus' | 'pro' | 'max' | null;
   /** Current Chippi wallet balance; null when signed out or temporarily unavailable. */
   wallet: { currency: 'VND'; balance_vnd: number } | null;
+  lastChargeVnd?: number | null;
 }
 
 export interface AccountActions {

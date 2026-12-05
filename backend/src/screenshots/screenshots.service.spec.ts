@@ -21,9 +21,7 @@ const USAGE = {
 
 describe('ScreenshotsService', () => {
   let service: ScreenshotsService;
-  let usage: jest.Mocked<
-    Pick<UsageService, 'runWithCharge' | 'getUsageSummary'>
-  >;
+  let usage: jest.Mocked<Pick<UsageService, 'meter' | 'getUsageSummary'>>;
   let pipeline: jest.Mocked<Pick<AiPipelineService, 'analyze'>>;
   let dataSourceQuery: jest.Mock;
   let managerQuery: jest.Mock;
@@ -46,9 +44,7 @@ describe('ScreenshotsService', () => {
     } as unknown as DataSource;
 
     usage = {
-      runWithCharge: jest.fn(
-        (_u, _t, _m, work: () => Promise<unknown>) => work() as never,
-      ),
+      meter: jest.fn((request) => request.work() as never),
       getUsageSummary: jest.fn().mockResolvedValue(USAGE),
     };
     pipeline = { analyze: jest.fn() };
@@ -81,7 +77,7 @@ describe('ScreenshotsService', () => {
       expect(res.usage).toEqual(USAGE);
 
       // Upload is free: nothing calls an AI provider.
-      expect(usage.runWithCharge).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
 
       // Messages were written with the OCR source.
       const insert = managerQuery.mock.calls.find((c) =>
@@ -111,7 +107,7 @@ describe('ScreenshotsService', () => {
       await expect(service.ingest(USER, Tier.Free, dto)).rejects.toBeInstanceOf(
         OcrFailedException,
       );
-      expect(usage.runWithCharge).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
       expect(managerQuery).not.toHaveBeenCalled();
     });
 
@@ -121,7 +117,7 @@ describe('ScreenshotsService', () => {
       await expect(service.ingest(USER, Tier.Free, dto)).rejects.toBeInstanceOf(
         OcrFailedException,
       );
-      expect(usage.runWithCharge).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
 
     it('treats messages with only whitespace content as an OCR failure (AC-O2)', async () => {
@@ -133,7 +129,7 @@ describe('ScreenshotsService', () => {
       await expect(service.ingest(USER, Tier.Free, dto)).rejects.toBeInstanceOf(
         OcrFailedException,
       );
-      expect(usage.runWithCharge).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
 
     it('appends to an owned conversation and 404s on an unowned one', async () => {
@@ -152,14 +148,14 @@ describe('ScreenshotsService', () => {
 
       // Unowned conversation → 404, nothing charged.
       dataSourceQuery.mockResolvedValueOnce([]);
-      usage.runWithCharge.mockClear();
+      usage.meter.mockClear();
       await expect(
         service.ingest(USER, Tier.Free, {
           ...validDto(),
           conversation_id: 'x',
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(usage.runWithCharge).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
   });
 
@@ -233,7 +229,7 @@ describe('ScreenshotsService', () => {
       expect((err as BadRequestException).getResponse()).toEqual(
         expect.objectContaining({ code: 'CONVERSATION_NOT_APPENDABLE' }),
       );
-      expect(usage.runWithCharge).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
       expect(managerQuery).not.toHaveBeenCalled();
     });
 
@@ -275,11 +271,15 @@ describe('ScreenshotsService', () => {
       expect(res.interest_score).toBe(60);
       expect(res.usage).toEqual(USAGE);
       // The analysis is the charged step: one flat chat.analyze.
-      expect(usage.runWithCharge).toHaveBeenCalledWith(
-        USER,
-        Tier.Free,
-        requestCharge(UsageMetric.Screenshot, Sku.ChatAnalyze),
-        expect.any(Function),
+      expect(usage.meter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: USER,
+          tier: Tier.Free,
+          charge: expect.objectContaining({ sku: Sku.ChatAnalyze }),
+          estimate: expect.objectContaining({ charsIn: 5, images: 1 }),
+          surface: 'screenshot',
+          work: expect.any(Function),
+        }),
       );
       expect(requestCharge(UsageMetric.Screenshot, Sku.ChatAnalyze).vnd).toBe(
         150,
@@ -300,7 +300,7 @@ describe('ScreenshotsService', () => {
           .mockResolvedValueOnce([{ sender: 'them', content: 'hi' }]);
         await service.analyze(USER, Tier.Free, 'shot-1');
       }
-      expect(usage.runWithCharge).toHaveBeenCalledTimes(2);
+      expect(usage.meter).toHaveBeenCalledTimes(2);
     });
 
     it('does not charge when there is nothing to analyze', async () => {
@@ -310,7 +310,7 @@ describe('ScreenshotsService', () => {
       await expect(
         service.analyze(USER, Tier.Free, 'shot-1'),
       ).rejects.toThrow();
-      expect(usage.runWithCharge).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
 
     it('404s when the screenshot is missing or not owned', async () => {

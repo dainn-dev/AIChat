@@ -110,23 +110,56 @@ describe('Billing (e2e)', () => {
     });
     expect(config.body.prices).toEqual(
       expect.arrayContaining([
-        {
+        expect.objectContaining({
           sku: 'translate.message',
           unit: 'request',
           base_vnd: 20,
-          per_block_vnd: 7,
-          block_chars: 100,
-        },
+          min_fee_vnd: 10,
+          input_vnd_per_1k: 70,
+        }),
         expect.objectContaining({
           sku: 'speech.translate',
           unit: 'second',
-          base_vnd: 3,
+          vnd_per_second: 3,
         }),
       ]),
     );
 
     const legacy = await http().get('/v1/billing/plans').expect(200);
     expect(legacy.body).toMatchObject({ currency: 'VND', plans: [] });
+  });
+
+  it('requires auth for itemized usage and scopes entries to their owner', async () => {
+    await http().get('/v1/billing/usage').expect(401);
+    const me = await http().get('/me').set(auth()).expect(200);
+    const [eventRow] = await db.query(
+      `INSERT INTO usage_events
+        (user_id, sku, surface, status, held_vnd, charged_vnd, shadow_charge_vnd,
+         price_version, usd_vnd_rate, chars_in, input_tokens, output_tokens, provider_calls, settled_at)
+       VALUES ($1, 'translate.message', 'extension', 'settled', 30, 22, 22,
+               '2026-12-04', 26500, 200, 50, 10, 1, now()) RETURNING id`,
+      [me.body.user.id],
+    );
+    const page = await http().get('/v1/billing/usage').set(auth()).expect(200);
+    expect(page.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: eventRow.id,
+          charged_vnd: 22,
+          size: { chars: 200 },
+        }),
+      ]),
+    );
+    const detail = await http()
+      .get(`/v1/billing/usage/${eventRow.id}`)
+      .set(auth())
+      .expect(200);
+    expect(detail.body).toMatchObject({
+      input_tokens: 50,
+      output_tokens: 10,
+      provider_calls: 1,
+    });
+    expect(detail.body).not.toHaveProperty('provider_cost_micro_usd');
   });
 
   it('validates arbitrary top-up amounts and needs a token', async () => {

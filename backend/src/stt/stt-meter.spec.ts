@@ -14,7 +14,6 @@ function fakeUsage(balanceVnd: number) {
     balanceVnd,
     reservedSeconds: 0,
     released: [] as { at: Date; amount: number }[],
-    spend: 0,
   };
   const usage = {
     reserve: jest.fn(async (_user: string, _tier: Tier, charge: Charge) => {
@@ -44,9 +43,6 @@ function fakeUsage(balanceVnd: number) {
         },
       },
     })),
-    recordSpend: jest.fn(async (_user: string, microUsd: number) => {
-      state.spend += microUsd;
-    }),
   };
   return { usage: usage as unknown as UsageService, state, mock: usage };
 }
@@ -125,15 +121,36 @@ describe('SttMeter wallet charging', () => {
     ]);
   });
 
-  it('records provider cost independently from customer wallet charges', async () => {
-    const { usage, state } = fakeUsage(1_000);
+  it('uses one session event, checkpoints audio, and settles once', async () => {
+    const { usage } = fakeUsage(1_000);
+    const session = {
+      createSessionHold: jest.fn().mockResolvedValue('session-event'),
+      getPriceVersion: jest.fn().mockResolvedValue('v2'),
+      increaseSessionHold: jest.fn().mockResolvedValue(undefined),
+      recordSessionAudio: jest.fn().mockResolvedValue(undefined),
+      settleSession: jest.fn().mockResolvedValue(undefined),
+    };
     const meter = new SttMeter(usage, 'u1', Tier.Free, {
-      pricePerHourMicroUsd: 360_000,
+      blockSeconds: 15,
+      prefetchSeconds: 5,
+      sessionMeter: session as unknown as UsageService,
+      audioProvider: { provider: 'soniox', model: 'stt-rt-v4' },
     });
     await meter.start();
-    meter.add(seconds(10));
+    expect(session.createSessionHold).toHaveBeenCalledTimes(1);
+    expect(meter.add(seconds(15))).toBe(true);
+    await flush();
+    expect(session.increaseSessionHold).toHaveBeenCalled();
+    // Simulate a persisted one-minute checkpoint independently of chunk size.
+    await session.recordSessionAudio('session-event', 60_000);
     await meter.settle();
-    expect(state.spend).toBeCloseTo(1_000);
+    expect(session.settleSession).toHaveBeenCalledTimes(1);
+    expect(session.settleSession).toHaveBeenCalledWith('session-event', {
+      provider: 'soniox',
+      model: 'stt-rt-v4',
+    });
+    await meter.settle();
+    expect(session.settleSession).toHaveBeenCalledTimes(1);
   });
 
   it('stops rather than forwarding unmetered audio after a database error', async () => {

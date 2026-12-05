@@ -93,9 +93,13 @@ export async function accountInfo() {
     if (!account?.signedIn) return { ...account, wallet: null };
     try {
         const me = await api('/me');
-        return { ...account, wallet: me?.usage?.wallet ?? null };
+        return {
+            ...account,
+            wallet: me?.usage?.wallet ?? null,
+            lastChargeVnd: me?.usage?.last_charge_vnd ?? null,
+        };
     } catch {
-        return { ...account, wallet: null };
+        return { ...account, wallet: null, lastChargeVnd: null };
     }
 }
 
