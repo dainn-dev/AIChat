@@ -35,7 +35,7 @@ published anywhere.
 | **Account deletion** in the app | Settings › Tài khoản AIChat › Xoá tài khoản (password confirm) → `POST /me/delete-account` |
 | **Account deletion** web link | `https://chat-api.dainn.online/legal/delete-account` |
 | **Privacy policy** URL | `https://chat-api.dainn.online/legal/privacy` (`?lang=en`) |
-| **Generative AI**: users can report offensive output | "Báo cáo" chip on reply suggestions, summaries and rewritten text → `POST /v1/ai/reports` (`ai_content_reports` table; review with the SQL below) |
+| **Generative AI**: users can report offensive output | "Báo cáo" chip on reply suggestions, summaries, rewritten text, and chat answers → `POST /v1/ai/reports` (`ai_content_reports` table; review with the SQL below) |
 | No self-update, no outside payments | Play build (§1) |
 | Target API | `targetSdk` 36 |
 

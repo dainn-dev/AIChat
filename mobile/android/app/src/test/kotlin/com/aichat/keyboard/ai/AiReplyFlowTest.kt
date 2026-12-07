@@ -85,6 +85,21 @@ class AiReplyFlowTest {
     }
 
     @Test
+    fun `one tap reply defaults to friendly then reuses the last chosen tone after reset`() = runTest {
+        val backend = FakeBackend()
+        val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))), backend)
+        c.quickReply()
+        advanceUntilIdle()
+        c.requestReplies(Tone.FORMAL)
+        advanceUntilIdle()
+        c.reset()
+        c.quickReply()
+        advanceUntilIdle()
+        assertEquals(listOf(chat to Tone.FRIENDLY, chat to Tone.FORMAL, chat to Tone.FORMAL), backend.replyCalls)
+        assertEquals(Tone.FORMAL, (c.state.value as AiAssistState.Suggestions).tone)
+    }
+
+    @Test
     fun `choosing a tone captures the chat and shows the suggestions`() = runTest {
         val backend = FakeBackend()
         val c = controller(listOf(FakeProvider("a", CaptureResult.Captured(chat))), backend)
@@ -94,7 +109,7 @@ class AiReplyFlowTest {
         advanceUntilIdle()
 
         assertEquals(listOf(chat to Tone.FLIRTY), backend.replyCalls)
-        assertEquals(AiAssistState.Suggestions(listOf("Rảnh chứ, đi đâu nè?", "Có, còn bạn?")), c.state.value)
+        assertEquals(AiAssistState.Suggestions(listOf("Rảnh chứ, đi đâu nè?", "Có, còn bạn?"), tone = Tone.FLIRTY), c.state.value)
     }
 
     @Test
@@ -106,7 +121,7 @@ class AiReplyFlowTest {
         c.requestReplies(Tone.FRIENDLY)
         advanceUntilIdle()
 
-        assertEquals(AiAssistState.Suggestions(listOf("Cảm ơn nha"), tags), c.state.value)
+        assertEquals(AiAssistState.Suggestions(listOf("Cảm ơn nha"), tags, tone = Tone.FRIENDLY), c.state.value)
     }
 
     @Test

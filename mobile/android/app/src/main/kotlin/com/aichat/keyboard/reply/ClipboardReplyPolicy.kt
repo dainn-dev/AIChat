@@ -104,7 +104,11 @@ object ClipboardReplyPolicy {
     }
 
     /** The partner's message to reply to, or null when [clip] must not be used. */
-    fun messageFrom(clip: ClipSnapshot?, nowMs: Long, fieldText: String?): String? {
+    fun messageFrom(clip: ClipSnapshot?, nowMs: Long, fieldText: String?): String? =
+        eligibleText(clip, nowMs, fieldText)?.capped()
+
+    /** Full safe text, never truncated: the summary flow must check the original length before sending. */
+    fun eligibleText(clip: ClipSnapshot?, nowMs: Long, fieldText: String?): String? {
         if (clip == null || !clip.isPlainText || clip.isSensitive) return null
         val age = nowMs - clip.timestampMs
         if (age > MAX_AGE_MS || age < -MAX_FUTURE_SKEW_MS) return null
@@ -113,7 +117,7 @@ object ClipboardReplyPolicy {
         // The user copied their own draft: there is no partner message in the clipboard.
         if (fieldText != null && text == fieldText.trim()) return null
         if (looksLikeSecret(text)) return null
-        return text.capped()
+        return text
     }
 
     private fun String.capped(): String {

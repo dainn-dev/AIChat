@@ -61,6 +61,13 @@ class ClipboardReplyPolicyTest {
     }
 
     @Test
+    fun `summary clipboard text is not capped and still excludes sensitive clips`() {
+        val text = "a".repeat(8_000) + "😀"
+        assertEquals(text, ClipboardReplyPolicy.eligibleText(clip(text), now, fieldText = ""))
+        assertNull(ClipboardReplyPolicy.eligibleText(clip(text, isSensitive = true), now, fieldText = ""))
+    }
+
+    @Test
     fun `the cap never splits a surrogate pair`() {
         val text = "a".repeat(ClipboardReplyPolicy.MAX_MESSAGE_LENGTH - 1) + "😀" + "b"
         val capped = ClipboardReplyPolicy.messageFrom(clip(text = text), now, "")!!

@@ -2,6 +2,8 @@ package com.aichat.keyboard.ai
 
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
+import com.aichat.keyboard.core.network.model.OutputLang
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.Tone
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,6 +19,11 @@ import kotlin.test.assertTrue
 class AiAssistControllerTest {
     private class FakeEditor(var text: String? = "xin chao", var available: Boolean = true) : AiEditorPort {
         val replaced = mutableListOf<String>()
+        val inserted = mutableListOf<String>()
+        override fun insertAtCursor(text: String): Boolean {
+            inserted += text
+            return true
+        }
 
         /** The field is longer than the read cap: only part of it is visible. */
         var truncated = false
@@ -67,6 +74,89 @@ class AiAssistControllerTest {
         assertEquals(AiAssistState.Ready, c.state.value)
         c.toggle()
         assertEquals(AiAssistState.Closed, c.state.value)
+    }
+
+    @Test
+    fun `rewrite submenu can run a mode without a tone and back does not send`() = runTest {
+        val backend = FakeBackend()
+        val c = controller(FakeEditor(), backend)
+        c.toggle()
+        c.openMenu(AiMenu.TONE)
+        assertEquals(AiAssistState.Submenu(AiMenu.TONE), c.state.value)
+        c.dismissMessage()
+        assertEquals(AiAssistState.Ready, c.state.value)
+        assertTrue(backend.calls.isEmpty())
+
+        c.openMenu(AiMenu.REWRITE)
+        val action = AiAction.Rephrase(RewriteMode.SHORTEN)
+        c.run(action)
+        advanceUntilIdle()
+        assertEquals(listOf<Pair<AiAction, String>>(action to "xin chao"), backend.calls)
+    }
+
+    @Test
+    fun `unchanged proofreading result does not edit or offer undo`() = runTest {
+        val editor = FakeEditor(text = "  Hello!  ")
+        val c = controller(editor, FakeBackend(ApiResult.Success("Hello!")))
+        c.run(AiAction.Correct)
+        advanceUntilIdle()
+        assertEquals(AiAssistState.NoIssues, c.state.value)
+        assertTrue(editor.replaced.isEmpty())
+    }
+
+    @Test
+    fun `text summary prefers eligible copied text and only inserts on request`() = runTest {
+        val editor = FakeEditor(text = "draft")
+        val backend = FakeBackend(ApiResult.Success("Summary"))
+        val c = AiAssistController(backend, editor, this, copiedSummaryText = { "  long message  " })
+        val action = AiAction.SummarizeText(OutputLang.EN)
+        c.run(action)
+        advanceUntilIdle()
+        assertEquals(listOf<Pair<AiAction, String>>(action to "long message"), backend.calls)
+        assertEquals(AiAssistState.TextSummary("Summary"), c.state.value)
+        assertTrue(editor.replaced.isEmpty())
+        assertTrue(editor.inserted.isEmpty())
+        c.insertSummary()
+        assertEquals(listOf("Summary"), editor.inserted)
+        assertEquals(AiAssistState.Closed, c.state.value)
+    }
+
+    @Test
+    fun `summarize accepts a full 8000 character field and does not truncate an overlong clip`() = runTest {
+        val text = "a".repeat(AiAssistController.SUMMARIZE_MAX_LENGTH)
+        val editor = FakeEditor(text = text, available = true)
+        val backend = FakeBackend()
+        var clip: String? = text + "😀"
+        val c = AiAssistController(backend, editor, this, copiedSummaryText = { clip })
+        val action = AiAction.SummarizeText()
+        c.run(action)
+        advanceUntilIdle()
+        assertEquals(AiAssistState.Failed(AiFailure.SUMMARY_TOO_LONG), c.state.value)
+        assertTrue(backend.calls.isEmpty())
+
+        clip = null
+        c.run(action)
+        advanceUntilIdle()
+        assertEquals(listOf<Pair<AiAction, String>>(action to text), backend.calls)
+        assertEquals(AiAssistState.TextSummary("Xin chào!"), c.state.value)
+    }
+
+    @Test
+    fun `summary does not read clipboard in a sensitive editor or insert after reset`() = runTest {
+        val editor = FakeEditor(available = false)
+        val backend = FakeBackend()
+        var clipReads = 0
+        val c = AiAssistController(backend, editor, this, copiedSummaryText = { clipReads++; "copy" })
+        c.run(AiAction.SummarizeText())
+        advanceUntilIdle()
+        assertEquals(0, clipReads)
+        assertTrue(backend.calls.isEmpty())
+        editor.available = true
+        c.run(AiAction.SummarizeText())
+        advanceUntilIdle()
+        c.reset()
+        c.insertSummary()
+        assertTrue(editor.inserted.isEmpty())
     }
 
     @Test

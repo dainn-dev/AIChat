@@ -13,6 +13,9 @@ class AiSmartbarLayoutTest {
         assertEquals(1, AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.Closed))
         assertEquals(1, AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.Ready))
         assertEquals(1, AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.ChoosingReplyTone))
+        assertEquals(1, AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.Submenu(AiMenu.TONE)))
+        assertEquals(3, AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.Chatting))
+        assertEquals(3, AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.TextSummary("a")))
         assertEquals(
             AiSmartbarLayout.SUGGESTION_ROWS,
             AiSmartbarLayout.mainRowCount(suggestionsOnly = true, state = AiAssistState.Summary(ConversationSummary("a", 50))),

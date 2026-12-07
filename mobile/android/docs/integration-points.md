@@ -169,9 +169,16 @@ and the settings screens in `app/src/main/kotlin/com/aichat/keyboard/app/account
   text.
 - **API.** `AiChatClient` (all calls return `ApiResult`, nothing throws for HTTP/transport errors):
   `signup`, `login`, `logout`, `me`, `setMemoryOptIn` (`PATCH /me/settings`), `conversations` (paginated) /
-  `deleteConversation`, `memories` / `deleteMemory`, and `reply` / `rewrite` / `translate` on `/v1/keyboard/*`
-  (with `lang`, `contact_label`, `remember`, `platform`). Wire models in `model/Models.kt` mirror the backend DTOs;
-  null optional fields are omitted from request bodies (`explicitNulls = false`).
+  `deleteConversation`, `memories` / `deleteMemory`, and `reply`, `rewrite` (by tone or mode), `translate`,
+  `correct`, `write`, `summarize`, `summarizeText` and `chat` on `/v1/keyboard/*`. `summarize` uses conversation
+  analysis; `summarizeText` uses the same path with a text-only payload and response. Wire models in
+  `model/Models.kt` mirror the backend DTOs; null optional fields are omitted (`explicitNulls = false`).
+- **Keyboard writing tools.** `AiAssistController` runs actions on demand. Text summaries use a recent eligible
+  clipboard value or the whole field (up to 8,000 UTF-16 units; never silently truncated) and insert only on a tap.
+  `AiChatController` keeps history in memory for the current field, sends at most 12 turns of up to 2,000 UTF-16
+  units each (12,000 total), and drops history on editor reset or incognito-mode changes. Chat does not store
+  conversations on the backend. The AI reply button reuses the last requested tone; the separate tone picker
+  still allows choosing before sending.
 - **Auth.** Two OkHttp clients share one connection pool: a public one for `/auth/*` and an authenticated one with
   `AuthInterceptor` (Bearer) and `TokenAuthenticator`. The authenticator refreshes once per 401 under a lock
   (single flight: concurrent 401s cause one `/auth/refresh`), persists the rotated refresh token before retrying,

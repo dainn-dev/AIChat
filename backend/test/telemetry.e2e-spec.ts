@@ -86,7 +86,7 @@ describe('Telemetry (e2e, no DB)', () => {
     const res = await post(
       batch([
         { name: 'capture', app: 'zalo', result: 'found', messages: 12 },
-        { name: 'ai_error', action: 'reply', error: 'upstream', status: 502 },
+        { name: 'ai_error', action: 'chat', error: 'upstream', status: 502 },
         {
           name: 'crash',
           exceptions: ['java.lang.IllegalStateException', 'a.b$c'],

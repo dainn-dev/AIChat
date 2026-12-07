@@ -40,6 +40,12 @@ class ClipboardConversationProvider(private val context: Context) : Conversation
         return CaptureResult.Captured(CapturedConversation(listOf(ChatMessage(MessageSender.THEM, message))))
     }
 
+    fun fullCopiedText(summaryLimit: Int): String? = ClipboardReplyPolicy.eligibleText(
+        ClipboardReplyPolicy.pick(florisClip(), systemClip()),
+        System.currentTimeMillis(),
+        currentFieldText(readLimit = summaryLimit + 1),
+    )
+
     private fun florisClip(): ClipSnapshot? = runCatching {
         val clipboardManager by context.clipboardManager()
         clipboardManager.primaryClip?.toSnapshot()
@@ -51,10 +57,10 @@ class ClipboardConversationProvider(private val context: Context) : Conversation
     }.getOrNull()
 
     /** The whole focused field, to skip a clip that is just the user's own draft. Null when unreadable. */
-    private fun currentFieldText(): String? = runCatching {
+    private fun currentFieldText(readLimit: Int = FIELD_READ_LIMIT): String? = runCatching {
         val ic: InputConnection = FlorisImeService.currentInputConnection() ?: return@runCatching null
-        val before = ic.getTextBeforeCursor(FIELD_READ_LIMIT, 0)
-        val after = ic.getTextAfterCursor(FIELD_READ_LIMIT, 0)
+        val before = ic.getTextBeforeCursor(readLimit, 0)
+        val after = ic.getTextAfterCursor(readLimit, 0)
         if (before == null && after == null) return@runCatching null
         before?.toString().orEmpty() + ic.getSelectedText(0)?.toString().orEmpty() + after?.toString().orEmpty()
     }.getOrNull()

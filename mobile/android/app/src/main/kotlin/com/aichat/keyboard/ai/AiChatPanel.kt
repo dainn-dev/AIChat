@@ -33,6 +33,7 @@ import com.aichat.keyboard.core.network.model.KeyboardChatMessage
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
+import dev.patrickgold.florisboard.keyboardManager
 import org.florisboard.lib.snygg.ui.SnyggBox
 
 private val CardAttrs = mapOf("state" to "inactive")
@@ -42,19 +43,23 @@ private val CardAttrs = mapOf("state" to "inactive")
 internal fun RowScope.AiChatPanel(chat: AiChatController, onBack: () -> Unit) {
     val state by chat.state.collectAsState()
     val context = LocalContext.current
+    val keyboardManager by context.keyboardManager()
+    val keyboardState by keyboardManager.activeState.collectAsState()
     val thanks = keyboardString(R.string.aichat__ai__report_sent)
     val rowHeight = FlorisImeSizing.smartbarHeight
     val listState = rememberLazyListState()
     DisposableEffect(chat) {
         onDispose { chat.onClosed() }
     }
+    LaunchedEffect(keyboardState.isIncognitoMode) { chat.onPrivacyModeChanged() }
     LaunchedEffect(state.turns.size, state.failure) {
-        if (state.turns.isNotEmpty()) listState.animateScrollToItem(state.turns.lastIndex)
+        val lastIndex = state.turns.lastIndex + if (state.failure != null) 1 else 0
+        if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
     }
     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
         Row(modifier = Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
             Chip(R.string.aichat__ai__back, onClick = onBack)
-            Chip(R.string.aichat__ai__chat_send, active = true) { chat.send() }
+            if (!state.pending) Chip(R.string.aichat__ai__chat_send, active = true) { chat.send() }
             Chip(R.string.aichat__ai__chat_clear) { chat.clear() }
             if (state.pending) {
                 CircularProgressIndicator(
