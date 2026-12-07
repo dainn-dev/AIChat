@@ -179,7 +179,8 @@ and the settings screens in `app/src/main/kotlin/com/aichat/keyboard/app/account
   5xx, a 400 from a proxy).
   Protected calls fail fast with `Unauthorized` and send nothing while signed out.
 - **Errors.** `ErrorEnvelopeMapper` maps `{ error: { code, message, details? } }` to the sealed `ApiError`:
-  `Unauthorized`, `QuotaExceeded` (429 `details.limit` / 402 spend cap), `Validation` (400/422, `details.fields`),
+  `Unauthorized`, `InsufficientBalance` (402 `INSUFFICIENT_BALANCE`), legacy `QuotaExceeded` (429 quota / 402 spend cap),
+  `Validation` (400/422, `details.fields`),
   `NotFound`, `Conflict`, `Upstream` (502/503/504), `Network`, `Unknown`.
 - **Base URL.** `BuildConfig.AICHAT_API_BASE_URL` of `:core:network`, per build type: debug
   `http://10.0.2.2:3000/` (override with `-Paichat.debugApiBaseUrl=...`), beta/release

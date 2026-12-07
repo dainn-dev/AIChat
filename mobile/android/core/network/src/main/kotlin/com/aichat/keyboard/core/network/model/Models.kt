@@ -101,15 +101,22 @@ object Tier {
 // Me (/me, /me/settings)
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Daily usage snapshot. A null `*_limit` means unlimited (Pro). */
+/** Daily usage counters and the live wallet snapshot. Limits are legacy fields. */
 @Serializable
 data class Usage(
     @SerialName("replies_used") val repliesUsed: Int,
     @SerialName("replies_limit") val repliesLimit: Int? = null,
     @SerialName("screenshots_used") val screenshotsUsed: Int,
     @SerialName("screenshots_limit") val screenshotsLimit: Int? = null,
-    /** Prepaid credits left (older backends omit it: 0). One is spent per call once the daily quota is used. */
-    val credits: Int = 0,
+    /** A pre-wallet backend omits the wallet; this is not the same as a zero balance. */
+    val wallet: WalletBalance? = null,
+    @SerialName("last_charge_vnd") val lastChargeVnd: Long? = null,
+)
+
+@Serializable
+data class WalletBalance(
+    val currency: String,
+    @SerialName("balance_vnd") val balanceVnd: Long,
 )
 
 @Serializable
@@ -406,53 +413,6 @@ data class TelemetryEventWire(
     val exceptions: List<String>? = null,
     val frames: List<String>? = null,
     val thread: String? = null,
-)
-
-// ---------------------------------------------------------------------------------------------------------------
-// Prepaid credits (/v1/credits, backend/docs/credits-api.md)
-// ---------------------------------------------------------------------------------------------------------------
-
-@Serializable
-data class CreditPack(
-    val id: String,
-    val credits: Int,
-    @SerialName("price_vnd") val priceVnd: Int,
-)
-
-@Serializable
-data class CreditsOverview(
-    val balance: Int,
-    val packs: List<CreditPack>,
-    /** False when the server cannot take payments right now (no payment provider configured). */
-    @SerialName("payments_available") val paymentsAvailable: Boolean = true,
-)
-
-@Serializable
-data class CreateCreditOrderRequest(
-    @SerialName("pack_id") val packId: String,
-)
-
-@Serializable
-enum class CreditOrderStatus {
-    @SerialName("pending") PENDING,
-    @SerialName("paid") PAID,
-    @SerialName("cancelled") CANCELLED,
-    @SerialName("expired") EXPIRED,
-}
-
-@Serializable
-data class CreditOrder(
-    val id: String,
-    @SerialName("order_code") val orderCode: Long,
-    @SerialName("pack_id") val packId: String,
-    val credits: Int,
-    @SerialName("amount_vnd") val amountVnd: Int,
-    val status: CreditOrderStatus,
-    /** payOS checkout page (VietQR + bank app links); open it in the browser. */
-    @SerialName("checkout_url") val checkoutUrl: String? = null,
-    @SerialName("qr_code") val qrCode: String? = null,
-    @SerialName("expires_at") val expiresAt: String,
-    @SerialName("paid_at") val paidAt: String? = null,
 )
 
 // ---------------------------------------------------------------------------------------------------------------

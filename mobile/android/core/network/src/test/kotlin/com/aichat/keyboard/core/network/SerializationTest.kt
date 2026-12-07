@@ -25,6 +25,7 @@ import com.aichat.keyboard.core.network.model.SignupRequest
 import com.aichat.keyboard.core.network.model.Tier
 import com.aichat.keyboard.core.network.model.Tone
 import com.aichat.keyboard.core.network.model.UpdateSettingsRequest
+import com.aichat.keyboard.core.network.model.WalletBalance
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -217,6 +218,28 @@ class SerializationTest {
         val proMe = json.decodeFromString(MeResponse.serializer(), pro)
         assertEquals(Tier.PRO, proMe.tier)
         assertNull(proMe.usage.repliesLimit)
+    }
+
+    @Test
+    fun `me decodes the wallet and latest charge as whole VND amounts`() {
+        val usage = """{"replies_used":12,"replies_limit":null,"screenshots_used":1,"screenshots_limit":null,
+            "wallet":{"currency":"VND","balance_vnd":3000000000},"last_charge_vnd":150}"""
+        val me = json.decodeFromString(MeResponse.serializer(), Payloads.ME.replace(Payloads.USAGE, usage))
+        assertEquals(WalletBalance("VND", 3_000_000_000L), me.usage.wallet)
+        assertEquals(150L, me.usage.lastChargeVnd)
+    }
+
+    @Test
+    fun `a missing wallet is distinct from a zero balance on metered replies`() {
+        val legacy = json.decodeFromString(KeyboardReplyResponse.serializer(), Payloads.REPLY)
+        assertNull(legacy.usage.wallet)
+        assertNull(legacy.usage.lastChargeVnd)
+
+        val usage = """{"replies_used":1,"screenshots_used":0,"wallet":{"currency":"VND","balance_vnd":0}}"""
+        val body = Payloads.REPLY.replace(Payloads.USAGE, usage)
+        val reply = json.decodeFromString(KeyboardReplyResponse.serializer(), body)
+        assertEquals(WalletBalance("VND", 0L), reply.usage.wallet)
+        assertNull(reply.usage.lastChargeVnd)
     }
 
     @Test

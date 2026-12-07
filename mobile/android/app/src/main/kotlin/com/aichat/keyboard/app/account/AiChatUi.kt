@@ -35,6 +35,7 @@ fun apiErrorMessage(error: ApiError): String = when (error) {
     } else {
         stringRes(R.string.aichat__error__quota)
     }
+    is ApiError.InsufficientBalance -> stringRes(R.string.aichat__error__insufficient_balance)
     is ApiError.Upstream -> stringRes(R.string.aichat__error__upstream)
     is ApiError.Validation -> stringRes(R.string.aichat__error__validation)
     is ApiError.NotFound -> stringRes(R.string.aichat__error__not_found)

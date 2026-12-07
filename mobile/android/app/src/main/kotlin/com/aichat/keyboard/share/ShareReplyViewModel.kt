@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import java.io.InterruptedIOException
 
 /** Why no suggestions were shown. Each one maps to a localized message and an action on the share screen. */
-enum class ShareFailure { NOT_SIGNED_IN, QUOTA, NETWORK, TIMEOUT, SERVER }
+enum class ShareFailure { NOT_SIGNED_IN, QUOTA, INSUFFICIENT_BALANCE, NETWORK, TIMEOUT, SERVER }
 
 /**
  * Screenshot -> reply suggestions. [readChat] runs the on-device OCR and layout analysis (null when the image could
@@ -122,6 +122,7 @@ class ShareReplyViewModel(
     private fun ApiError.toFailure(): ShareFailure = when (this) {
         is ApiError.Unauthorized -> ShareFailure.NOT_SIGNED_IN
         is ApiError.QuotaExceeded -> ShareFailure.QUOTA
+        is ApiError.InsufficientBalance -> ShareFailure.INSUFFICIENT_BALANCE
         is ApiError.Network -> if (cause is InterruptedIOException) ShareFailure.TIMEOUT else ShareFailure.NETWORK
         else -> ShareFailure.SERVER
     }

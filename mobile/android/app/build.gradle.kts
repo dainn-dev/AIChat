@@ -47,7 +47,7 @@ val aichatReleaseSigning: Properties? = providers.gradleProperty("aichat.release
     ?.takeIf { it.isFile }
     ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 // AIChat MODIFIED: where the build is distributed (com.aichat.keyboard.distribution.Distribution). `github` (default):
-// self-updates from GitHub Releases and prepaid credits via payOS. `play` (`-Paichat.distribution=play`): Google Play
+// self-updates from GitHub Releases and a web link for VND wallet top-ups. `play` (`-Paichat.distribution=play`): Google Play
 // policy forbids both, so the release manifest drops the self-update permission/receivers (src/play/) and the UI
 // hides them. Example: ./gradlew :app:bundleRelease -Paichat.distribution=play
 val aichatDistribution: String = providers.gradleProperty("aichat.distribution").orNull ?: "github"

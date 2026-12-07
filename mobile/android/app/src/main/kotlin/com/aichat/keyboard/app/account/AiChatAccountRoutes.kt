@@ -32,10 +32,6 @@ object AiChatRoutes {
 
     @Serializable
     object Memories
-
-    /** "Lượt AI": prepaid credits (GitHub builds only). */
-    @Serializable
-    object Credits
 }
 
 /** Registers the AIChat screens. Called from `Routes.AppNavHost`. */
@@ -43,7 +39,6 @@ fun NavGraphBuilder.aichatAccountGraph() {
     composable<AiChatRoutes.Account> { AiChatAccountScreen() }
     composable<AiChatRoutes.Conversations> { AiChatConversationsScreen() }
     composable<AiChatRoutes.Memories> { AiChatMemoriesScreen() }
-    composable<AiChatRoutes.Credits> { AiChatCreditsScreen() }
 }
 
 /** "Tài khoản AIChat" entry at the top of the settings home screen. */

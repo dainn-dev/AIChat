@@ -10,9 +10,6 @@ import com.aichat.keyboard.core.network.error.ErrorEnvelopeMapper
 import com.aichat.keyboard.core.network.model.AiContentReportRequest
 import com.aichat.keyboard.core.network.model.AuthTokensResponse
 import com.aichat.keyboard.core.network.model.ConversationListResponse
-import com.aichat.keyboard.core.network.model.CreateCreditOrderRequest
-import com.aichat.keyboard.core.network.model.CreditOrder
-import com.aichat.keyboard.core.network.model.CreditsOverview
 import com.aichat.keyboard.core.network.model.DeleteAccountRequest
 import com.aichat.keyboard.core.network.model.KeyboardCorrectRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
@@ -151,15 +148,6 @@ class AiChatClient internal constructor(
 
     suspend fun summarize(request: KeyboardSummarizeRequest): ApiResult<KeyboardSummaryResponse> =
         authed { api.summarize(request) }
-
-    // -- Prepaid credits (GitHub builds only; see the app's Distribution policy) -------------------------------
-
-    suspend fun credits(): ApiResult<CreditsOverview> = authed { api.credits() }
-
-    suspend fun createCreditOrder(packId: String): ApiResult<CreditOrder> =
-        authed { api.createCreditOrder(CreateCreditOrderRequest(packId)) }
-
-    suspend fun creditOrder(id: String): ApiResult<CreditOrder> = authed { api.creditOrder(id) }
 
     /** Reports offensive or harmful AI output (Google Play generative-AI policy). */
     suspend fun reportAiContent(request: AiContentReportRequest): ApiResult<Unit> =

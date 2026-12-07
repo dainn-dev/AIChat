@@ -62,14 +62,9 @@
 
     <!-- Account screen -->
     <string name="aichat__account__email">Email</string>
-    <string name="aichat__account__tier">Plan</string>
-    <string name="aichat__account__tier_free">Free</string>
-    <string name="aichat__account__tier_pro">Pro</string>
     <string name="aichat__account__usage_title">Today\'s usage</string>
-    <string name="aichat__account__usage_replies">AI replies: {used} / {limit}</string>
-    <string name="aichat__account__usage_replies_unlimited">AI replies: {used} (unlimited)</string>
-    <string name="aichat__account__usage_screenshots">Screenshots: {used} / {limit}</string>
-    <string name="aichat__account__usage_screenshots_unlimited">Screenshots: {used} (unlimited)</string>
+    <string name="aichat__account__usage_replies">AI replies: {used}</string>
+    <string name="aichat__account__usage_screenshots">Screenshots: {used}</string>
     <string name="aichat__account__reload">Reload</string>
     <string name="aichat__account__logout">Sign out</string>
     <string name="aichat__account__logout_confirm_title">Sign out?</string>
@@ -346,25 +341,16 @@
     <string name="aichat__training__opt_in_disclosure">When on, messages saved on the DBoard server from now on, both yours and those of the people you chat with, may be sent to OpenAI to train the reply suggestion model.\n\n• Only saved chats are used (for example with “Allow AIChat to remember” on). Messages from before you turn this on are never used.\n• Phone numbers, emails, card numbers and addresses are masked first. Your account, contact names and app names are not sent.\n• You can turn it off at any time: your chats are then left out of future training. A model that was already trained cannot unlearn what it learned.\n• Only turn this on if the people you chat with are fine with it.</string>
     <string name="aichat__training__opt_in_confirm_action">Turn on</string>
     <string name="aichat__training__opt_out_done">Turned off. Your chats will not be used in future training.</string>
-    <!-- Prepaid credits ("Lượt AI"), GitHub builds only -->
-    <string name="aichat__credits__title">AI credits</string>
-    <string name="aichat__credits__summary">{balance} credits left</string>
-    <string name="aichat__credits__balance">{balance} credits</string>
-    <string name="aichat__credits__explainer">Your free AI uses reset every day. When they run out, each AI request uses 1 credit. Credits never expire.</string>
-    <string name="aichat__credits__pack">{credits} credits</string>
-    <string name="aichat__credits__buy">Buy</string>
-    <string name="aichat__credits__payment_note">You pay by bank transfer (VietQR) on the payOS page. Credits are added automatically within a minute after the transfer.</string>
-    <string name="aichat__credits__order_pending">Waiting for your transfer… Come back here after paying.</string>
-    <string name="aichat__credits__order_paid">Payment received: {credits} credits added.</string>
-    <string name="aichat__credits__order_cancelled">The payment was cancelled. You were not charged.</string>
-    <string name="aichat__credits__order_expired">The payment link expired. Buy again to get a new one.</string>
-    <string name="aichat__credits__unavailable">Buying credits is not available right now.</string>
-    <string name="aichat__ai__error_quota_buy">Free uses are over for today. Buy credits in Settings › Account</string>
+    <string name="aichat__wallet__balance">Wallet balance</string>
+    <string name="aichat__wallet__unavailable">Not available</string>
+    <string name="aichat__wallet__top_up">Top up on Chippi web</string>
+    <string name="aichat__wallet__browser_unavailable">No browser is available to open the wallet page.</string>
+    <string name="aichat__error__insufficient_balance">Not enough wallet balance for this AI action.</string>
     <string name="aichat__ai__report">Report</string>
     <string name="aichat__ai__report_sent">Thanks. This AI content was reported for review.</string>
     <string name="aichat__account__delete">Delete account</string>
     <string name="aichat__account__delete_confirm_title">Delete your account?</string>
-    <string name="aichat__account__delete_confirm_message">This permanently deletes your account, saved conversations, memories and unused credits. It cannot be undone. Enter your password to confirm.</string>
+    <string name="aichat__account__delete_confirm_message">This permanently deletes your account, saved conversations, memories and the remaining wallet balance. It cannot be undone. Enter your password to confirm.</string>
     <string name="aichat__account__delete_confirm_action">Delete permanently</string>
     <string name="aichat__account__delete_wrong_password">The password is not correct. Your account was not deleted.</string>
 </resources>

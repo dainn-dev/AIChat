@@ -44,6 +44,20 @@ class ErrorEnvelopeMapperTest {
     }
 
     @Test
+    fun `402 wallet error remains typed with malformed or absent amounts`() {
+        val error = ErrorEnvelopeMapper.fromHttp(
+            402,
+            body("INSUFFICIENT_BALANCE", "Balance too low", """{"required_vnd":{},"metric":"reply"}"""),
+        )
+        assertEquals(ApiError.InsufficientBalance("Balance too low", null, null, "reply"), error)
+    }
+
+    @Test
+    fun `an unrecognized 402 is not a wallet error or a legacy spend cap`() {
+        assertEquals(ApiError.Unknown("HTTP 402", 402, null), ErrorEnvelopeMapper.fromHttp(402, null))
+    }
+
+    @Test
     fun `402 spend cap maps to QuotaExceeded without a limit`() {
         val error = ErrorEnvelopeMapper.fromHttp(
             402,

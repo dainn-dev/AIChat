@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 /** `{ "error": { "code", "message", "details"? } }`, produced by the backend's `AllExceptionsFilter`. */
 @Serializable
@@ -36,7 +37,16 @@ object ErrorEnvelopeMapper {
         return when (status) {
             401 -> ApiError.Unauthorized(message)
             400, 422 -> ApiError.Validation(message, details.stringList("fields"))
-            402 -> ApiError.QuotaExceeded(message, limit = null, metric = SPEND_CAP_METRIC)
+            402 -> when (code) {
+                "INSUFFICIENT_BALANCE" -> ApiError.InsufficientBalance(
+                    message = message,
+                    requiredVnd = details.long("required_vnd"),
+                    balanceVnd = details.long("balance_vnd"),
+                    metric = details.string("metric"),
+                )
+                "SPEND_CAP_EXCEEDED" -> ApiError.QuotaExceeded(message, limit = null, metric = SPEND_CAP_METRIC)
+                else -> ApiError.Unknown(message, status, code)
+            }
             404 -> ApiError.NotFound(message)
             409 -> ApiError.Conflict(message)
             // Only the backend's own quota error is a quota. Any other 429 (e.g. a gateway rate limit) means "busy,
@@ -57,6 +67,8 @@ object ErrorEnvelopeMapper {
     }
 
     private fun JsonObject?.int(key: String): Int? = (this?.get(key) as? JsonPrimitive)?.intOrNull
+
+    private fun JsonObject?.long(key: String): Long? = (this?.get(key) as? JsonPrimitive)?.longOrNull
 
     private fun JsonObject?.string(key: String): String? =
         (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

@@ -44,6 +44,7 @@ class TelemetryMappingTest {
         assertEquals(AiErrorKind.EMPTY, map(null).error)
         assertEquals(AiErrorKind.UNAUTHORIZED, map(ApiError.Unauthorized("x")).error)
         assertEquals(AiErrorKind.QUOTA, map(ApiError.QuotaExceeded("x", 20, "reply")).error)
+        assertEquals(AiErrorKind.QUOTA, map(ApiError.InsufficientBalance("x", 150, 0, "reply")).error)
         assertEquals(AiErrorKind.SPEND_CAP, map(ApiError.QuotaExceeded("x", null, "spend_cap")).error)
         assertEquals(AiErrorKind.VALIDATION, map(ApiError.Validation("x")).error)
         assertEquals(AiErrorKind.NETWORK, map(ApiError.Network(IOException("x"))).error)

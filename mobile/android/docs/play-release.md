@@ -16,8 +16,8 @@ cd mobile/android
 | | GitHub build | Play build |
 |---|---|---|
 | Self-update from GitHub Releases (`AppUpdater`) | yes | **removed**: `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` and the update receivers are stripped from the manifest (`app/src/play/AndroidManifest.xml`), the "Cập nhật ứng dụng" entry is hidden. Play policy forbids self-updates. |
-| Buying credits via payOS ("Lượt AI") | yes | **hidden**: Play requires Play Billing for digital goods. Credits bought elsewhere still work (server-side). |
-| Quota message | "…mua thêm ở Cài đặt › Tài khoản" | "Đã hết lượt AI hôm nay" |
+| VND wallet balance and pay-as-you-go AI | yes | yes; shows the existing balance and a neutral low-balance message |
+| Wallet top-ups via the Chippi portal (PayOS) | yes | **hidden**: no external payment link or directions to top up outside the app |
 
 **Signing [you].** Both builds share the application ID `online.dainn.aichat.keyboard`. To let people move from the
 GitHub APK to Play without uninstalling, enrol in Play App Signing **with the existing release key**
@@ -55,7 +55,7 @@ UPDATE ai_content_reports SET reviewed_at = now() WHERE id = '<id>';
 | User IDs | yes | no | Account management | no | |
 | Messages ("Other in-app messages") | yes | **yes** (OpenAI, as processor) | App functionality, Personalization | yes | Only when the user taps an AI feature; stored only with Memory on |
 | Other user-generated content (text in the field) | yes | yes (OpenAI) | App functionality | yes | Rewrite/Fix/Write/Translate |
-| Purchase history | yes | no | App functionality | yes | GitHub build only; answer for Play anyway if credits exist on the account |
+| Purchase history | yes | no | App functionality | yes | Top-up orders live in the web portal; the wallet is shared across distributions |
 | Crash logs / Diagnostics | yes | no | Analytics | yes | Anonymous reports switch |
 | App interactions | yes | no | Analytics | yes | Content-free AI usage events (PostHog) |
 

@@ -150,6 +150,7 @@ class ShareReplyViewModelTest {
         val cases = listOf(
             ApiError.Unauthorized("x") to ShareFailure.NOT_SIGNED_IN,
             ApiError.QuotaExceeded("x", 20, "reply") to ShareFailure.QUOTA,
+            ApiError.InsufficientBalance("x", 150, 0, "screenshot") to ShareFailure.INSUFFICIENT_BALANCE,
             ApiError.Network(IOException("x")) to ShareFailure.NETWORK,
             ApiError.Network(InterruptedIOException("timeout")) to ShareFailure.TIMEOUT,
             ApiError.Upstream("x", 502) to ShareFailure.SERVER,

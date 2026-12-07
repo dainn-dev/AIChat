@@ -25,6 +25,14 @@ sealed interface ApiError {
         val metric: String?,
     ) : ApiError
 
+    /** 402 `INSUFFICIENT_BALANCE`. Amounts are whole VND. [balanceVnd] is what is available after holds. */
+    data class InsufficientBalance(
+        override val message: String,
+        val requiredVnd: Long?,
+        val balanceVnd: Long?,
+        val metric: String?,
+    ) : ApiError
+
     /** 400 / 422. [fields] carries the class-validator messages from `details.fields`, when present. */
     data class Validation(
         override val message: String,

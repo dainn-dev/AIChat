@@ -34,6 +34,8 @@ object TelemetryMapping {
         val kind = when (error) {
             null -> AiErrorKind.EMPTY
             is ApiError.Unauthorized -> AiErrorKind.UNAUTHORIZED
+            // Reuse the existing quota category so older telemetry servers still accept the event.
+            is ApiError.InsufficientBalance -> AiErrorKind.QUOTA
             is ApiError.QuotaExceeded ->
                 if (error.metric == SPEND_CAP_METRIC) AiErrorKind.SPEND_CAP else AiErrorKind.QUOTA
             is ApiError.Validation -> AiErrorKind.VALIDATION

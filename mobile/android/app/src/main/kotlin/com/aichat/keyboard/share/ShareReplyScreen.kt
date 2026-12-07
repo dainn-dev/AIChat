@@ -190,6 +190,7 @@ private fun FailureContent(failure: ShareFailure, actions: ShareReplyActions) {
         when (failure) {
             ShareFailure.NOT_SIGNED_IN -> R.string.aichat__share__error_not_signed_in
             ShareFailure.QUOTA -> R.string.aichat__share__error_quota
+            ShareFailure.INSUFFICIENT_BALANCE -> R.string.aichat__error__insufficient_balance
             ShareFailure.NETWORK -> R.string.aichat__share__error_network
             ShareFailure.TIMEOUT -> R.string.aichat__share__error_timeout
             ShareFailure.SERVER -> R.string.aichat__share__error_server
@@ -202,7 +203,7 @@ private fun FailureContent(failure: ShareFailure, actions: ShareReplyActions) {
                 ShareFailure.NOT_SIGNED_IN -> Button(onClick = actions::signIn) {
                     Text(stringRes(R.string.aichat__share__sign_in))
                 }
-                ShareFailure.QUOTA -> Unit
+                ShareFailure.QUOTA, ShareFailure.INSUFFICIENT_BALANCE -> Unit
                 else -> OutlinedButton(onClick = actions::retry) { Text(stringRes(R.string.aichat__share__retry)) }
             }
         }

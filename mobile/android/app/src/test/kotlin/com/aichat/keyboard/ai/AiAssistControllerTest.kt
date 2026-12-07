@@ -165,6 +165,7 @@ class AiAssistControllerTest {
         val cases = listOf(
             ApiError.Unauthorized("x") to AiFailure.NOT_SIGNED_IN,
             ApiError.QuotaExceeded("x", 20, "rewrite") to AiFailure.QUOTA,
+            ApiError.InsufficientBalance("x", 150, 0, "rewrite") to AiFailure.INSUFFICIENT_BALANCE,
             ApiError.Network(IOException("offline")) to AiFailure.NETWORK,
             // A slow model is not a dead network: the phone is online, the AI just took too long.
             ApiError.Network(java.net.SocketTimeoutException("timeout")) to AiFailure.TIMEOUT,

@@ -379,6 +379,25 @@ class AiChatClientTest {
     }
 
     @Test
+    fun `reply 402 insufficient balance preserves VND details without retrying`() = runBlocking {
+        server.enqueue(
+            errorResponse(
+                402,
+                "INSUFFICIENT_BALANCE",
+                "Your wallet balance is too low.",
+                """{"metric":"reply","units":1,"required_vnd":3000000001,"balance_vnd":3000000000}""",
+            ),
+        )
+
+        val error = (client(InMemoryTokenStore(oldTokens)).reply(replyRequest) as ApiResult.Failure).error
+        assertEquals(
+            ApiError.InsufficientBalance("Your wallet balance is too low.", 3_000_000_001L, 3_000_000_000L, "reply"),
+            error,
+        )
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun `reply 402 spend cap maps to QuotaExceeded`() = runBlocking {
         server.enqueue(
             errorResponse(

@@ -1,22 +1,24 @@
 package com.aichat.keyboard.distribution
 
-import com.aichat.keyboard.app.account.CheckoutUrlPolicy
 import com.aichat.keyboard.app.account.formatVnd
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DistributionPolicyTest {
     @Test
-    fun `the GitHub build self-updates and sells credits, the Play build does neither`() {
+    fun `the GitHub build self-updates and links to wallet top-ups, the Play build does neither`() {
         val github = DistributionPolicy.of("github")
         assertTrue(github.selfUpdate)
         assertTrue(github.directPayments)
+        assertEquals("https://chippi.dainn.online/billing", github.walletTopUpUrl)
 
         val play = DistributionPolicy.of("play")
         assertFalse(play.selfUpdate)
         assertFalse(play.directPayments)
+        assertNull(play.walletTopUpUrl)
     }
 
     @Test
@@ -24,21 +26,13 @@ class DistributionPolicyTest {
         val unknown = DistributionPolicy.of("fdroid")
         assertFalse(unknown.selfUpdate)
         assertFalse(unknown.directPayments)
-    }
-
-    @Test
-    fun `only plain https checkout pages are opened`() {
-        assertTrue(CheckoutUrlPolicy.isSafe("https://pay.payos.vn/web/abc123"))
-        assertFalse(CheckoutUrlPolicy.isSafe("http://pay.payos.vn/web/abc"))
-        assertFalse(CheckoutUrlPolicy.isSafe("intent://scan/#Intent;scheme=zxing;end"))
-        assertFalse(CheckoutUrlPolicy.isSafe("javascript:alert(1)"))
-        assertFalse(CheckoutUrlPolicy.isSafe("https://user:pw@evil.example/"))
-        assertFalse(CheckoutUrlPolicy.isSafe("not a url"))
+        assertNull(unknown.walletTopUpUrl)
     }
 
     @Test
     fun `prices read the Vietnamese way`() {
         assertEquals("29.000 ₫", formatVnd(29000))
-        assertEquals("1.990.000 ₫", formatVnd(1_990_000))
+        assertEquals("3.000.000.000 ₫", formatVnd(3_000_000_000L))
+        assertEquals("0 ₫", formatVnd(0L))
     }
 }

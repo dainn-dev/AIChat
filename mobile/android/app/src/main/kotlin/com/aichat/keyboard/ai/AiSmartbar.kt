@@ -385,12 +385,8 @@ internal fun AiFailure.messageRes(): Int = when (this) {
     AiFailure.EMPTY_TEXT -> R.string.aichat__ai__error_empty
     AiFailure.TOO_LONG -> R.string.aichat__ai__error_too_long
     AiFailure.NOT_SIGNED_IN -> R.string.aichat__ai__error_not_signed_in
-    // GitHub builds can sell credits; Play builds cannot (Play Billing policy), so they only say the limit is used.
-    AiFailure.QUOTA -> if (com.aichat.keyboard.distribution.Distribution.policy.directPayments) {
-        R.string.aichat__ai__error_quota_buy
-    } else {
-        R.string.aichat__ai__error_quota
-    }
+    AiFailure.QUOTA -> R.string.aichat__ai__error_quota
+    AiFailure.INSUFFICIENT_BALANCE -> R.string.aichat__error__insufficient_balance
     AiFailure.NETWORK -> R.string.aichat__ai__error_network
     AiFailure.TIMEOUT -> R.string.aichat__ai__error_timeout
     AiFailure.SERVER -> R.string.aichat__ai__error_server

@@ -19,9 +19,12 @@ data class DistributionPolicy(
     val channel: String,
     /** In-app updates from GitHub Releases (com.aichat.keyboard.update). */
     val selfUpdate: Boolean,
-    /** Buying credits by bank transfer through payOS (com.aichat.keyboard.app.credits). */
+    /** Opening the web portal for wallet top-ups. */
     val directPayments: Boolean,
 ) {
+    val walletTopUpUrl: String?
+        get() = if (directPayments) "https://chippi.dainn.online/billing" else null
+
     companion object {
         const val GITHUB = "github"
         const val PLAY = "play"

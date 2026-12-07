@@ -1,10 +1,13 @@
 package com.aichat.keyboard.app.account
 
-import org.florisboard.lib.compose.pluralsRes
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,11 +56,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aichat.keyboard.core.network.AiChat
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.model.MeResponse
-import com.aichat.keyboard.core.network.model.Tier
+import com.aichat.keyboard.distribution.Distribution
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
 import dev.patrickgold.jetpref.datastore.ui.Preference
+import org.florisboard.lib.compose.pluralsRes
 import org.florisboard.lib.compose.stringRes
 
 /**
@@ -260,11 +264,15 @@ private fun AccountDetails(viewModel: AccountViewModel) {
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
+    // Refresh after returning from the portal or a metered action outside this screen.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (viewModel.state.value.me != null) viewModel.load()
+    }
+
     val me = state.me
     when {
         me != null -> {
             AccountSummary(me)
-            AiChatCreditsPreference(balance = me.usage.credits)
             TextButton(onClick = viewModel::load, enabled = !state.loading, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Text(stringRes(R.string.aichat__account__reload))
             }
@@ -411,37 +419,45 @@ private fun AccountDetails(viewModel: AccountViewModel) {
 @Composable
 private fun AccountSummary(me: MeResponse) {
     val usage = me.usage
+    val wallet = usage.wallet?.takeIf { it.currency == "VND" }
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         LabeledValue(stringRes(R.string.aichat__account__email), me.user.email)
         LabeledValue(
-            stringRes(R.string.aichat__account__tier),
-            stringRes(if (me.tier == Tier.PRO) R.string.aichat__account__tier_pro else R.string.aichat__account__tier_free),
+            stringRes(R.string.aichat__wallet__balance),
+            wallet?.let { formatVnd(it.balanceVnd) } ?: stringRes(R.string.aichat__wallet__unavailable),
         )
+        if (wallet != null) {
+            Distribution.policy.walletTopUpUrl?.let { WalletTopUpButton(it) }
+        }
         Spacer(modifier = Modifier.padding(top = 4.dp))
         Text(stringRes(R.string.aichat__account__usage_title), style = MaterialTheme.typography.titleSmall)
         Text(
-            if (usage.repliesLimit != null) {
-                stringRes(R.string.aichat__account__usage_replies, "used" to usage.repliesUsed, "limit" to usage.repliesLimit)
-            } else {
-                stringRes(R.string.aichat__account__usage_replies_unlimited, "used" to usage.repliesUsed)
-            },
+            stringRes(R.string.aichat__account__usage_replies, "used" to usage.repliesUsed),
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            if (usage.screenshotsLimit != null) {
-                stringRes(
-                    R.string.aichat__account__usage_screenshots,
-                    "used" to usage.screenshotsUsed,
-                    "limit" to usage.screenshotsLimit,
-                )
-            } else {
-                stringRes(R.string.aichat__account__usage_screenshots_unlimited, "used" to usage.screenshotsUsed)
-            },
+            stringRes(R.string.aichat__account__usage_screenshots, "used" to usage.screenshotsUsed),
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+}
+
+/** No session token is forwarded; the portal authenticates the user independently. */
+@Composable
+private fun WalletTopUpButton(url: String) {
+    val context = LocalContext.current
+    val browserUnavailable = stringRes(R.string.aichat__wallet__browser_unavailable)
+    OutlinedButton(onClick = {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, browserUnavailable, Toast.LENGTH_SHORT).show()
+        }
+    }) {
+        Text(stringRes(R.string.aichat__wallet__top_up))
     }
 }
 

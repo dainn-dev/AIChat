@@ -52,6 +52,7 @@ enum class AiFailure {
     TOO_LONG,
     NOT_SIGNED_IN,
     QUOTA,
+    INSUFFICIENT_BALANCE,
     NETWORK,
 
     /** The request timed out: online, but the AI took too long. */
@@ -615,6 +616,7 @@ class AiAssistController(
     private fun ApiError.toFailure(): AiFailure = when (this) {
         is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
         is ApiError.QuotaExceeded -> AiFailure.QUOTA
+        is ApiError.InsufficientBalance -> AiFailure.INSUFFICIENT_BALANCE
         is ApiError.Network -> if (cause is InterruptedIOException) AiFailure.TIMEOUT else AiFailure.NETWORK
         else -> AiFailure.SERVER
     }

@@ -3,9 +3,6 @@ package com.aichat.keyboard.core.network.api
 import com.aichat.keyboard.core.network.model.AiContentReportRequest
 import com.aichat.keyboard.core.network.model.AuthTokensResponse
 import com.aichat.keyboard.core.network.model.ConversationListResponse
-import com.aichat.keyboard.core.network.model.CreateCreditOrderRequest
-import com.aichat.keyboard.core.network.model.CreditOrder
-import com.aichat.keyboard.core.network.model.CreditsOverview
 import com.aichat.keyboard.core.network.model.DeleteAccountRequest
 import com.aichat.keyboard.core.network.model.KeyboardCorrectRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
@@ -104,17 +101,6 @@ internal interface AiChatApi {
     /** 202 with `{ accepted, dropped }` (the body is ignored). */
     @POST("v1/telemetry/events")
     suspend fun telemetry(@Body body: TelemetryBatchRequest): Response<Unit>
-
-    @GET("v1/credits")
-    suspend fun credits(): CreditsOverview
-
-    /** 201. 400 `UNKNOWN_PACK`; 503 `PAYMENTS_UNAVAILABLE` when the server cannot take payments. */
-    @POST("v1/credits/orders")
-    suspend fun createCreditOrder(@Body body: CreateCreditOrderRequest): CreditOrder
-
-    /** A pending order is re-checked with the payment provider on every call. 404 when not owned. */
-    @GET("v1/credits/orders/{id}")
-    suspend fun creditOrder(@Path("id") id: String): CreditOrder
 
     /** 202 `{ id }` (the body is ignored). */
     @POST("v1/ai/reports")
