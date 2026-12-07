@@ -165,6 +165,88 @@ describeDb('UsageService wallet concurrency (real Postgres)', () => {
     expect(Number(ledger[0].count)).toBe(20);
   }, 30_000);
 
+  it.each([
+    { name: 'one measured call', counts: [250], measured: 250, debit: 38 },
+    {
+      name: 'multiple calls',
+      counts: [100, 150, null],
+      measured: 250,
+      debit: 38,
+    },
+    { name: 'no provider calls', counts: [], measured: 0, debit: 41 },
+    { name: 'missing counts', counts: [null, null], measured: 0, debit: 41 },
+    { name: 'reported zero', counts: [0, null], measured: 0, debit: 20 },
+    { name: 'usage above the hold', counts: [500], measured: 500, debit: 41 },
+  ])(
+    'settles measured input tokens for $name',
+    async ({ counts, measured, debit }) => {
+      const openingBalance = 1_000;
+      const userId = await fundedUser(openingBalance);
+      // Seeded translate price: 20 VND + 70 VND per 1,000 input tokens.
+      // 900 chars reserve 300 input tokens (41 VND), independent of measurement.
+      await service.meter({
+        userId,
+        tier: Tier.Free,
+        charge: {
+          sku: Sku.TranslateMessage,
+          metric: UsageMetric.Assist,
+          units: 1,
+        },
+        estimate: { charsIn: 900, maxOutputTokens: 100 },
+        surface: 'test',
+        work: async () => {
+          expect(await walletState(userId)).toEqual({
+            balance: openingBalance,
+            held: 41,
+          });
+          for (const tokensIn of counts) {
+            await service.recordProviderUsage({
+              tokensIn,
+              tokensOut: 5,
+              costMicroUsd: 0,
+              provider: 'test',
+              model: 'test',
+            });
+          }
+        },
+      });
+      expect(await walletState(userId)).toEqual({
+        balance: openingBalance - debit,
+        held: 0,
+      });
+      const events: unknown = await dataSource.query(
+        `SELECT id, status, input_tokens::integer, input_tokens_measured,
+              output_tokens::integer, charged_vnd
+         FROM usage_events WHERE user_id = $1`,
+        [userId],
+      );
+      expect(events).toEqual([
+        {
+          id: expect.any(String),
+          status: 'settled',
+          input_tokens: measured,
+          input_tokens_measured: counts.some((count) => count !== null),
+          output_tokens: 5 * counts.length,
+          charged_vnd: debit,
+        },
+      ]);
+      const ledger: unknown = await dataSource.query(
+        `SELECT delta_vnd::integer, balance_after_vnd::integer, reason,
+              usage_event_id
+         FROM wallet_ledger WHERE user_id = $1`,
+        [userId],
+      );
+      expect(ledger).toEqual([
+        {
+          delta_vnd: -debit,
+          balance_after_vnd: openingBalance - debit,
+          reason: 'charge',
+          usage_event_id: (events as Array<{ id: string }>)[0].id,
+        },
+      ]);
+    },
+  );
+
   it('releases a crashed request hold and settles crashed STT from persisted audio once', async () => {
     const ordinaryUser = await fundedUser(1_000);
     const eventId = randomUUID();

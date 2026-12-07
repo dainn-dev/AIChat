@@ -60,6 +60,20 @@ describe('OpenAiProvider', () => {
     });
   });
 
+  it.each([
+    [undefined, undefined],
+    [{ completion_tokens: 5 }, undefined],
+    [{ prompt_tokens: 0, completion_tokens: 5 }, 0],
+  ])(
+    'distinguishes missing and zero input tokens in %j',
+    async (usage, tokensIn) => {
+      mockFetchOnce({ usage });
+      const provider = new OpenAiProvider(baseCfg);
+      const result = await provider.complete(reply());
+      expect(result.tokensIn).toBe(tokensIn);
+    },
+  );
+
   it('points the client at LLM_BASE_URL when set (proxy/gateway)', async () => {
     const fetchMock = mockFetchOnce({
       choices: [{ message: { content: 'hi' } }],

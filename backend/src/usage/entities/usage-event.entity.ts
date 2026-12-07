@@ -58,6 +58,9 @@ export class UsageEvent {
   @Column({ name: 'input_tokens', type: 'bigint', default: 0 })
   inputTokens!: string;
 
+  @Column({ name: 'input_tokens_measured', type: 'boolean', default: false })
+  inputTokensMeasured!: boolean;
+
   @Column({ name: 'output_tokens', type: 'bigint', default: 0 })
   outputTokens!: string;
 
