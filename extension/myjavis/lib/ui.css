@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; --bg: #f7f7f9; --card: #fff; --fg: #1c1d22; --dim: #666b78; --line: #dcdee5; --accent: #3b5bdb; --err: #c92a2a; }
+@media (prefers-color-scheme: dark) { :root { --bg: #16181d; --card: #1f2229; --fg: #e8eaf0; --dim: #9aa0ae; --line: #343944; --accent: #7c93ff; --err: #ff8787; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, sans-serif; }
+h1 { font-size: 20px; } h2 { font-size: 15px; margin: 0 0 8px; } h3 { font-size: 14px; margin: 12px 0 4px; }
+button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (prefers-color-scheme: dark) { button.primary { color: #10131c; } }
+button.danger { color: var(--err); } button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input, select, textarea { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); }
+input[type=checkbox] { width: auto; } textarea { min-height: 70px; resize: vertical; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .grow { flex: 1; min-width: 0; }
+.dim { color: var(--dim); font-size: 12px; } .err { color: var(--err); } [hidden] { display: none !important; }
+.page { max-width: 760px; margin: 0 auto; padding: 16px; } .warn { border-left: 3px solid #f08c00; padding-left: 10px; }
+label { display: block; margin: 8px 0; } label > span { display: block; font-size: 12px; color: var(--dim); } label.check { display: flex; gap: 8px; align-items: center; } label.check > span { font-size: 14px; color: inherit; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+.savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--line); }
+.savebar.dirty #dirty { color: #f08c00; }

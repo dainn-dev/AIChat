@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Chippi Assistant</title>
+  <link rel="stylesheet" href="../lib/ui.css"><link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <div class="row top">
+      <button id="btn-toggle" class="primary start"></button>
+      <select id="audio_source" aria-label="Audio source" title="Audio source">
+        <option value="both">Tab + mic</option><option value="tab">Tab only</option><option value="mic">Mic only</option>
+      </select>
+      <select id="copilot" aria-label="Copilot" title="Copilot">
+        <option value="off">No copilot</option><option value="interview">Interview</option><option value="meeting">Meeting</option>
+      </select>
+      <button id="btn-popout"></button>
+      <button id="btn-sessions"></button>
+      <button id="btn-settings"></button>
+    </div>
+    <div id="live" class="live-bar" hidden><span class="dot" aria-hidden="true"></span><span id="status"></span></div>
+    <div id="error" class="err" role="alert" hidden></div>
+  </header>
+  <main id="transcript" aria-live="off"><p class="dim">Open the tab to translate, choose the audio and copilot, then press ▶.</p></main>
+  <section id="vision-box" hidden>
+    <div class="row"><button id="btn-read"></button><button id="btn-region"></button>
+      <button id="btn-cancel-region" hidden></button>
+      <label class="check"><input id="auto-read" type="checkbox"><span>Auto</span></label>
+      <span id="vision-status" class="grow dim" role="status"></span></div>
+  </section>
+  <section id="summary-box" hidden>
+    <div class="row"><strong class="grow">Key points</strong>
+      <button id="btn-copy-summary" hidden></button><button id="btn-summary"></button></div>
+    <div id="summary" role="status"></div>
+  </section>
+  <section id="copilot-box" hidden>
+    <div class="row"><strong class="grow">Suggestions <span id="hold-label" class="dim"></span></strong>
+      <button id="btn-hold"></button></div>
+    <div id="hint"></div>
+    <div id="suggestions"></div>
+    <form id="ask" class="row">
+      <input id="draft" class="grow" placeholder="Optional notes…" aria-label="Notes">
+      <button id="btn-suggest" class="primary"></button>
+    </form>
+  </section>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
