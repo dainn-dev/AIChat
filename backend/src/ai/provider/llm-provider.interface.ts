@@ -36,7 +36,8 @@ export interface LlmCompletionResult {
   text: string;
   provider: string;
   model: string;
-  tokensIn: number;
+  /** Undefined when the provider did not include usage metadata; zero is a measured value. */
+  tokensIn?: number;
   tokensOut: number;
 }
 

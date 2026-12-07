@@ -19,7 +19,8 @@ export interface AiRequestRecord {
   source: AiSource;
   provider: string;
   model: string;
-  tokensIn: number;
+  /** Omit when input tokens were not measured (including status-only records). */
+  tokensIn?: number;
   tokensOut: number;
   latencyMs: number;
   status: 'ok' | 'error' | 'degraded';
@@ -63,7 +64,7 @@ export class AiRequestLogger {
   ): number {
     const [inPrice, outPrice] = this.prices[record.model] ??
       this.prices.default ?? [0, 0];
-    return record.tokensIn * inPrice + record.tokensOut * outPrice;
+    return (record.tokensIn ?? 0) * inPrice + record.tokensOut * outPrice;
   }
 
   async record(record: AiRequestRecord): Promise<void> {
@@ -102,7 +103,7 @@ export class AiRequestLogger {
         cost = await usageForEvent.providerCostMicroUsd(
           record.provider,
           record.model,
-          record.tokensIn,
+          record.tokensIn ?? 0,
           record.tokensOut,
           this.usageContext?.current()?.priceVersion,
         );
@@ -119,7 +120,7 @@ export class AiRequestLogger {
     if (usageForEvent) {
       await usageForEvent
         .recordProviderUsage({
-          tokensIn: record.tokensIn,
+          tokensIn: record.tokensIn ?? null,
           tokensOut: record.tokensOut,
           costMicroUsd: cost,
           provider: record.provider,
@@ -162,7 +163,7 @@ export class AiRequestLogger {
         source: record.source,
         provider: record.provider,
         model: record.model,
-        tokensIn: record.tokensIn,
+        tokensIn: record.tokensIn ?? 0,
         tokensOut: record.tokensOut,
         latencyMs: record.latencyMs,
         status: record.status,

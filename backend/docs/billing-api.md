@@ -22,9 +22,13 @@ max(min_fee_vnd, ceil(base_fee_vnd
   + images × vnd_per_image))
 ```
 
-Each call reserves an estimated maximum using input character length / 3 and the
-endpoint's `max_output_tokens`, then settles against actual usage; final charge
-never exceeds the reservation. `price_version` is pinned when the event starts.
+Each operation reserves an estimated maximum using input character length / 3 and
+its output-token limit. Settlement sums measured tokens across provider calls,
+including retries. If no call reports an input count, settlement uses the input
+estimate once; a reported zero is a measurement, not a reason to fall back.
+`input_tokens` in usage history records measured input only for new operations.
+The final charge never exceeds the hold, and `price_version` is pinned when the
+event starts.
 Speech is charged by session duration. Provider costs and the itemized events
 are separate from legacy tier quotas.
 

@@ -114,7 +114,7 @@ export class UsageService {
   async meter<T>(request: MeterRequest<T>): Promise<T> {
     const now = request.now ?? new Date();
     const eventId = randomUUID();
-    const inputTokens = estimatedInputTokens(request.estimate.charsIn);
+    const inputTokenEstimate = estimatedInputTokens(request.estimate.charsIn);
     const holdTtlMs = request.holdTtlMs ?? 300_000;
     const holdExpiresAt = new Date(now.getTime() + holdTtlMs);
     const snapshot = await this.getPriceSnapshot(request.charge.sku);
@@ -122,7 +122,7 @@ export class UsageService {
       this.dataSource,
       request.charge.sku,
       {
-        inputTokens,
+        inputTokens: inputTokenEstimate,
         outputTokens: request.estimate.maxOutputTokens,
         audioSeconds: request.estimate.audioSeconds,
         images: request.estimate.images,
@@ -144,9 +144,9 @@ export class UsageService {
         `INSERT INTO usage_events
            (id, user_id, created_at, sku, metric, units, surface, status,
             held_vnd, charged_vnd, shadow_charge_vnd, price_version,
-            usd_vnd_rate, input_tokens, chars_in, images, hold_expires_at)
+            usd_vnd_rate, chars_in, images, hold_expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'held', $8, 0, $9, $10,
-                 $11, $12, $13, $14, $15)`,
+                 $11, $12, $13, $14)`,
         [
           eventId,
           request.userId,
@@ -159,7 +159,6 @@ export class UsageService {
           SHADOW_MIN_FEE_VND,
           snapshot.version,
           snapshot.usdVndRate,
-          inputTokens,
           request.estimate.charsIn,
           request.estimate.images ?? 0,
           holdExpiresAt,
@@ -177,19 +176,22 @@ export class UsageService {
         const raw = await manager.query(
           `SELECT id, user_id, sku, metric, units, status, held_vnd,
                   input_tokens, output_tokens, audio_ms, images, price_version,
-                  provider_cost_micro_usd
+                  provider_cost_micro_usd, input_tokens_measured
              FROM usage_events WHERE id = $1 FOR UPDATE`,
           [eventId],
         );
-        const rows = (
-          Array.isArray(raw?.[0]) ? raw[0] : raw
-        ) as UsageEventRow[];
+        const rows = (Array.isArray(raw?.[0]) ? raw[0] : raw) as Array<
+          UsageEventRow & { input_tokens_measured: boolean }
+        >;
         const event = rows[0];
         if (!event || event.status !== 'held') {
           throw new Error(`Usage event is no longer held: ${eventId}`);
         }
         const dimensions: ShadowPriceDimensions = {
-          inputTokens: Number(event.input_tokens),
+          // Fall back once per operation, and only if no call reported an input count.
+          inputTokens: event.input_tokens_measured
+            ? Number(event.input_tokens)
+            : inputTokenEstimate,
           outputTokens: Number(event.output_tokens),
           audioSeconds: Number(event.audio_ms) / 1000,
           images: Math.max(Number(event.images), request.estimate.images ?? 0),
@@ -685,7 +687,7 @@ export class UsageService {
 
   /** Increment aggregate provider metrics within the current operation's event. */
   async recordProviderUsage(input: {
-    tokensIn: number;
+    tokensIn: number | null;
     tokensOut: number;
     costMicroUsd: number;
     provider: string;
@@ -698,7 +700,8 @@ export class UsageService {
     try {
       await this.dataSource.query(
         `UPDATE usage_events
-            SET input_tokens = input_tokens + $2,
+            SET input_tokens = input_tokens + COALESCE($2::bigint, 0),
+                input_tokens_measured = input_tokens_measured OR $2 IS NOT NULL,
                 output_tokens = output_tokens + $3,
                 provider_calls = provider_calls + 1,
                 provider_cost_micro_usd = provider_cost_micro_usd + $4,
@@ -708,7 +711,9 @@ export class UsageService {
           WHERE id = $1`,
         [
           eventId,
-          Math.max(0, Math.round(input.tokensIn)),
+          input.tokensIn === null
+            ? null
+            : Math.max(0, Math.round(input.tokensIn)),
           Math.max(0, Math.round(input.tokensOut)),
           Math.max(0, Math.round(input.costMicroUsd)),
           input.provider,
@@ -716,7 +721,7 @@ export class UsageService {
           input.errorCode ?? null,
         ],
       );
-      if (context.session && input.tokensIn + input.tokensOut > 0) {
+      if (context.session && (input.tokensIn ?? 0) + input.tokensOut > 0) {
         const event = await this.loadUsageEvent(eventId);
         const quote = await quoteFromDatabase(
           this.dataSource,

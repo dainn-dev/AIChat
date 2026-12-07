@@ -133,11 +133,17 @@ export class OpenAiProvider implements LlmProvider {
     data: ChatCompletionResponse,
     model: string,
   ): LlmCompletionResult {
+    const inputTokens = data.usage?.prompt_tokens;
     return {
       text: data.choices?.[0]?.message?.content ?? '',
       provider: this.name,
       model: data.model || model,
-      tokensIn: data.usage?.prompt_tokens ?? 0,
+      tokensIn:
+        typeof inputTokens === 'number' &&
+        Number.isSafeInteger(inputTokens) &&
+        inputTokens >= 0
+          ? inputTokens
+          : undefined,
       tokensOut: data.usage?.completion_tokens ?? 0,
     };
   }
