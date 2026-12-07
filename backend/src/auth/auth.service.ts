@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   ConflictException,
-  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -14,7 +13,7 @@ import { AuthConfig } from '../config/configuration';
 import { Tier } from '../common/tiers';
 import { UsageService } from '../usage/usage.service';
 import { Tier as UsageTier } from '../usage/usage.constants';
-import { AuthSession } from './entities/auth-session.entity';
+import { AuthSession, SessionClient } from './entities/auth-session.entity';
 import { User } from './entities/user.entity';
 import { AccessTokenPayload } from './jwt-payload';
 import {
@@ -26,6 +25,7 @@ import {
   toSettingsView,
 } from './dto/auth-response';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
+import { expirePlanIfDue } from '../billing/plan-term';
 import { ConversationErasureService } from '../conversations/conversation-erasure.service';
 import {
   erasureTimeoutAsUnavailable,
@@ -57,6 +57,7 @@ export class AuthService {
     email: string;
     password: string;
     displayName?: string;
+    client?: SessionClient;
   }): Promise<AuthTokensResponse> {
     const email = this.normalizeEmail(input.email);
 
@@ -89,7 +90,7 @@ export class AuthService {
       throw err;
     }
 
-    const tokens = await this.issueSession(saved);
+    const tokens = await this.issueSession(saved, input.client);
     return { user: toPublicUser(saved), ...tokens };
   }
 
@@ -97,19 +98,22 @@ export class AuthService {
   async login(input: {
     email: string;
     password: string;
+    client?: SessionClient;
   }): Promise<AuthTokensResponse> {
     const email = this.normalizeEmail(input.email);
     const user = await this.users.findOne({ where: { email } });
 
     // Same error whether the email is unknown or the password is wrong, so we
     // don't leak which emails are registered.
+    // Google-only accounts have no password until they set one.
     const ok =
-      user && (await bcrypt.compare(input.password, user.passwordHash));
+      user?.passwordHash &&
+      (await bcrypt.compare(input.password, user.passwordHash));
     if (!ok) {
       throw new UnauthorizedException('Invalid email or password.');
     }
 
-    const tokens = await this.issueSession(user);
+    const tokens = await this.issueSession(user, input.client);
     return { user: toPublicUser(user), ...tokens };
   }
 
@@ -135,7 +139,8 @@ export class AuthService {
     session.revokedAt = new Date();
     await this.sessions.save(session);
 
-    return this.issueSession(user);
+    // The new session keeps the client of the one it replaces.
+    return this.issueSession(user, session.client ?? undefined);
   }
 
   /** FR-A4: revoke the refresh token so it can no longer be rotated. */
@@ -150,46 +155,13 @@ export class AuthService {
     // Idempotent: unknown/already-revoked tokens still resolve to a 204.
   }
 
-  /**
-   * `POST /me/delete-account` (Google Play account-deletion requirement): after
-   * the password check, one bounded transaction deletes the user row, which
-   * cascades to sessions, conversations + messages, screenshots, memories,
-   * AI request logs and credits. Usage/spend counters have no FK and are
-   * deleted explicitly. Payment orders keep a NULL user (accounting).
-   * Wrong password → 403 `INVALID_PASSWORD` (not 401, which clients treat as
-   * an expired session).
-   */
-  async deleteAccount(userId: string, password: string): Promise<void> {
-    const user = await this.users.findOne({ where: { id: userId } });
-    if (!user) {
-      throw new UnauthorizedException('User no longer exists.');
-    }
-    if (!(await bcrypt.compare(password, user.passwordHash))) {
-      throw new ForbiddenException({
-        code: 'INVALID_PASSWORD',
-        message: 'The password is not correct.',
-      });
-    }
-    await retryOnceOnDeadlock(() =>
-      this.users.manager.transaction(async (manager) => {
-        await this.erasure.applyPurgeTimeouts(manager);
-        await manager.query(`DELETE FROM usage_counters WHERE user_id = $1`, [
-          userId,
-        ]);
-        await manager.query(`DELETE FROM spend_counters WHERE user_id = $1`, [
-          userId,
-        ]);
-        await manager.query(`DELETE FROM users WHERE id = $1`, [userId]);
-      }),
-    );
-  }
-
   /** Backs `GET /me`: current user + tier + today's usage against limits. */
   async getMe(userId: string): Promise<MeResponse> {
     const user = await this.users.findOne({ where: { id: userId } });
     if (!user) {
       throw new UnauthorizedException('User no longer exists.');
     }
+    await this.expirePlan(user);
 
     // Read today's usage from the canonical metric-based `usage_counters` via
     // UsageService — the same source the quota-enforcement path writes to, so
@@ -287,9 +259,12 @@ export class AuthService {
   }
 
   /** Mints an access JWT and persists a hashed refresh-token session. */
-  private async issueSession(
+  async issueSession(
     user: User,
+    client?: SessionClient,
   ): Promise<{ access_token: string; refresh_token: string }> {
+    // A lapsed paid plan must not reach a new token.
+    await this.expirePlan(user);
     const payload: AccessTokenPayload = {
       sub: user.id,
       email: user.email,
@@ -312,17 +287,26 @@ export class AuthService {
         refreshTokenHash: this.hashToken(refreshToken),
         expiresAt,
         revokedAt: null,
+        client: client ?? null,
       }),
     );
 
     return { access_token: accessToken, refresh_token: refreshToken };
   }
 
-  private hashToken(token: string): string {
+  /** Moves a lapsed paid plan back to `free`, in the row and in `user`. */
+  private async expirePlan(user: User): Promise<void> {
+    if (await expirePlanIfDue(this.users, user)) {
+      user.tier = Tier.Free;
+      user.tierExpiresAt = null;
+    }
+  }
+
+  hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private normalizeEmail(email: string): string {
+  normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
   }
 }

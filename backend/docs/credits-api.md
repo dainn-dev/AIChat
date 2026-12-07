@@ -1,5 +1,7 @@
 # Prepaid credits API ("gói lượt", payOS VietQR)
 
+> **Historical contract.** Credit purchases have been retired. Use the [wallet billing API](billing-api.md). Existing credit balances are converted by the wallet migration; retain old orders and ledger rows for reconciliation.
+
 Users buy packs of AI credits by bank transfer (VietQR) through [payOS](https://payos.vn). Credits are spent only
 after the free daily quota is used up: **1 credit = 1 metered call** (`reply` or `screenshot` metric). Pro is
 unchanged (unlimited counts, daily spend cap).

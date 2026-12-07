@@ -70,7 +70,37 @@ services:
       retries: 3
       start_period: 20s
 
-  # Publishes the API as https://chat-api.dainn.online through the dedicated "aichat" tunnel.
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+        NEXT_PUBLIC_EXTENSION_IDS: ${NEXT_PUBLIC_EXTENSION_IDS:-}
+        NEXT_PUBLIC_EXTENSION_URL: ${NEXT_PUBLIC_EXTENSION_URL:-}
+    image: aichat-web:latest
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+      - BACKEND_URL=http://api:3000
+      - LEGAL_OPERATOR_NAME=${LEGAL_OPERATOR_NAME:-}
+      - LEGAL_CONTACT_EMAIL=${LEGAL_CONTACT_EMAIL:-}
+      - LEGAL_OPERATOR_ADDRESS=${LEGAL_OPERATOR_ADDRESS:-}
+    ports:
+      - '127.0.0.1:3011:3000'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Publishes the API and portal through the dedicated "aichat" tunnel.
   tunnel:
     image: cloudflare/cloudflared:2026.11.1
     restart: unless-stopped
@@ -82,6 +112,8 @@ services:
       - ./tunnel.json:/etc/cloudflared/tunnel.json:ro
     depends_on:
       api:
+        condition: service_healthy
+      web:
         condition: service_healthy
 
 volumes:

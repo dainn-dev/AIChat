@@ -10,16 +10,19 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AuthenticatedUser } from '../auth/jwt-payload';
 import {
-  KeyboardCorrectDto,
+  KeyboardConversationSummaryResponse,
   KeyboardReplyDto,
   KeyboardReplyResponse,
   KeyboardRewriteDto,
-  KeyboardSummarizeDto,
-  KeyboardSummaryResponse,
   KeyboardTextResponse,
   KeyboardTranslateDto,
-  KeyboardWriteDto,
 } from './dto/keyboard.dto';
+import {
+  KeyboardChatDto,
+  KeyboardComposeDto,
+  KeyboardProofreadDto,
+  KeyboardSummarizeDto,
+} from './dto/keyboard-writing.dto';
 import { KeyboardService } from './keyboard.service';
 
 /**
@@ -42,15 +45,6 @@ export class KeyboardController {
     return this.keyboard.reply(user, dto);
   }
 
-  @Post('summarize')
-  @HttpCode(HttpStatus.OK)
-  summarize(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: KeyboardSummarizeDto,
-  ): Promise<KeyboardSummaryResponse> {
-    return this.keyboard.summarize(user, dto);
-  }
-
   @Post('rewrite')
   @HttpCode(HttpStatus.OK)
   rewrite(
@@ -60,22 +54,40 @@ export class KeyboardController {
     return this.keyboard.rewrite(user, dto);
   }
 
-  @Post('write')
+  @Post(['proofread', 'correct'])
   @HttpCode(HttpStatus.OK)
-  write(
+  proofread(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: KeyboardWriteDto,
+    @Body() dto: KeyboardProofreadDto,
   ): Promise<KeyboardTextResponse> {
-    return this.keyboard.write(user, dto);
+    return this.keyboard.proofread(user, dto);
   }
 
-  @Post('correct')
+  @Post('summarize')
   @HttpCode(HttpStatus.OK)
-  correct(
+  summarize(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: KeyboardCorrectDto,
+    @Body() dto: KeyboardSummarizeDto,
+  ): Promise<KeyboardTextResponse | KeyboardConversationSummaryResponse> {
+    return this.keyboard.summarize(user, dto);
+  }
+
+  @Post(['compose', 'write'])
+  @HttpCode(HttpStatus.OK)
+  compose(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: KeyboardComposeDto,
   ): Promise<KeyboardTextResponse> {
-    return this.keyboard.correct(user, dto);
+    return this.keyboard.compose(user, dto);
+  }
+
+  @Post('chat')
+  @HttpCode(HttpStatus.OK)
+  chat(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: KeyboardChatDto,
+  ): Promise<KeyboardTextResponse> {
+    return this.keyboard.chat(user, dto);
   }
 
   @Post('translate')

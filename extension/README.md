@@ -11,9 +11,9 @@ npm run typecheck && npm test
 Every AI feature (translate, tone, draft, reply, live subtitles, copilot,
 summary, screen reading) goes through the Chippi service. Build against an API
 that provides `/v1/ext/*`, `/v1/live/*`, and `/v1/stt/stream`, and a portal
-that provides `/connect-extension` and `/billing`. The Android credits API
-alone does not implement this contract, so running only that backend locally
-will not enable browser sign-in or AI features.
+that provides `/connect-extension` and `/billing`. Run the [backend](../backend/README.md) and [portal](../web/README.md) locally
+to exercise sign-in and the extension API. See the
+[extension API contract](../backend/docs/extension-api.md).
 
 The extension holds no provider URL, model or key; the server charges the
 published wallet price and releases the hold when provider work fails. There

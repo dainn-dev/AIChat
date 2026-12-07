@@ -17,6 +17,9 @@ export class CreditsAndPayments1719300000000 implements MigrationInterface {
   name = 'CreditsAndPayments1719300000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
+    // A database already on the wallet branch may not have used credits.
+    if (await queryRunner.hasTable('wallets')) return;
+
     await queryRunner.query(`
       CREATE TABLE "credit_balances" (
         "user_id" uuid PRIMARY KEY,

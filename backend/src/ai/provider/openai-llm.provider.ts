@@ -58,12 +58,62 @@ export class OpenAiProvider implements LlmProvider {
   }
 
   async complete(request: LlmCompletionRequest): Promise<LlmCompletionResult> {
-    const model = this.modelFor(request.type);
+    const { body, model } = this.body(request);
+    const res = await this.post(body, request);
+    const raw = await res.text();
+    // Some gateways stream (SSE) even when `stream` is not requested.
+    const data: ChatCompletionResponse = /^\s*(data|event|:)/.test(raw)
+      ? fromSse(raw)
+      : (JSON.parse(raw) as ChatCompletionResponse);
+    return this.result(data, model);
+  }
+
+  async stream(
+    request: LlmCompletionRequest,
+    onDelta: (delta: string) => void,
+  ): Promise<LlmCompletionResult> {
+    const { body, model } = this.body(request);
+    body.stream = true;
+    body.stream_options = { include_usage: true };
+    const res = await this.post(body, request);
+    if (!res.body) throw new Error('OpenAI stream has no body.');
+    const parser = new SseLines();
+    const acc = new SseAccumulator();
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const payload of parser.feed(value)) {
+        const delta = acc.add(payload);
+        if (delta) onDelta(delta);
+      }
+      if (acc.done) break;
+    }
+    return this.result(acc.response(), model);
+  }
+
+  private body(request: LlmCompletionRequest): {
+    body: Record<string, unknown>;
+    model: string;
+  } {
+    const model = request.model?.trim() || this.modelFor(request.type);
+    const { system, user, images } = request.prompt;
     const body: Record<string, unknown> = {
       model,
       messages: [
-        { role: 'system', content: request.prompt.system },
-        { role: 'user', content: request.prompt.user },
+        { role: 'system', content: system },
+        {
+          role: 'user',
+          content: images?.length
+            ? [
+                { type: 'text', text: user },
+                ...images.map((url) => ({
+                  type: 'image_url',
+                  image_url: { url },
+                })),
+              ]
+            : user,
+        },
       ],
     };
     if (request.expectJson) {
@@ -73,12 +123,18 @@ export class OpenAiProvider implements LlmProvider {
     if (request.maxOutputTokens && request.maxOutputTokens > 0) {
       body.max_tokens = request.maxOutputTokens;
     }
+    if (request.temperature !== undefined) {
+      body.temperature = request.temperature;
+    }
+    return { body, model };
+  }
 
-    const data = await this.post(body);
-    const text = data.choices?.[0]?.message?.content ?? '';
-
+  private result(
+    data: ChatCompletionResponse,
+    model: string,
+  ): LlmCompletionResult {
     return {
-      text,
+      text: data.choices?.[0]?.message?.content ?? '',
       provider: this.name,
       model: data.model || model,
       tokensIn: data.usage?.prompt_tokens ?? 0,
@@ -95,9 +151,13 @@ export class OpenAiProvider implements LlmProvider {
 
   private async post(
     body: Record<string, unknown>,
-  ): Promise<ChatCompletionResponse> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+    request: LlmCompletionRequest,
+  ): Promise<Response> {
+    const timeoutMs = Math.max(this.requestTimeoutMs, request.timeoutMs ?? 0);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = request.signal
+      ? AbortSignal.any([request.signal, timeout])
+      : timeout;
     try {
       const res = await fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',
@@ -106,7 +166,7 @@ export class OpenAiProvider implements LlmProvider {
           authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify(body),
-        signal: controller.signal,
+        signal,
       });
 
       if (!res.ok) {
@@ -117,17 +177,89 @@ export class OpenAiProvider implements LlmProvider {
           }`,
         );
       }
-
-      return (await res.json()) as ChatCompletionResponse;
+      return res;
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        throw new Error(
-          `OpenAI request timed out after ${this.requestTimeoutMs}ms.`,
-        );
+      if (timeout.aborted) {
+        throw new Error(`OpenAI request timed out after ${timeoutMs}ms.`);
       }
       throw err;
-    } finally {
-      clearTimeout(timer);
     }
   }
+}
+
+/** Splits an SSE byte stream into its `data:` payloads. */
+export class SseLines {
+  private readonly decoder = new TextDecoder();
+  private buf = '';
+
+  feed(bytes: Uint8Array): string[] {
+    this.buf += this.decoder.decode(bytes, { stream: true });
+    const lines = this.buf.split('\n');
+    this.buf = lines.pop() ?? '';
+    return lines
+      .map((l) => l.replace(/\r$/, ''))
+      .filter((l) => l.startsWith('data:'))
+      .map((l) => l.slice(5).replace(/^ /, ''));
+  }
+}
+
+interface ChatCompletionChunk {
+  choices?: Array<{
+    delta?: { content?: string | null };
+    message?: { content?: string | null };
+  }>;
+  usage?: ChatCompletionResponse['usage'];
+  model?: string;
+  error?: { message?: string };
+}
+
+/** Joins streamed chunks into one response (text, usage, model). */
+export class SseAccumulator {
+  done = false;
+  private text = '';
+  private usage: ChatCompletionResponse['usage'];
+  private model?: string;
+
+  /** Returns the text this payload adds. Throws on an in-stream error. */
+  add(payload: string): string {
+    if (payload.trim() === '[DONE]') {
+      this.done = true;
+      return '';
+    }
+    let msg: ChatCompletionChunk;
+    try {
+      msg = JSON.parse(payload) as ChatCompletionChunk;
+    } catch {
+      return '';
+    }
+    if (msg.error) {
+      throw new Error(`OpenAI stream error: ${msg.error.message ?? ''}`);
+    }
+    if (msg.usage) this.usage = msg.usage;
+    if (msg.model) this.model = msg.model;
+    const choice = msg.choices?.[0];
+    const delta = choice?.delta?.content ?? choice?.message?.content ?? '';
+    this.text += delta;
+    return delta;
+  }
+
+  response(): ChatCompletionResponse {
+    return {
+      choices: [{ message: { content: this.text } }],
+      usage: this.usage,
+      model: this.model,
+    };
+  }
+}
+
+/** A whole SSE body as one response. */
+function fromSse(raw: string): ChatCompletionResponse {
+  const acc = new SseAccumulator();
+  for (const payload of new SseLines().feed(
+    new TextEncoder().encode(`${raw}\n`),
+  )) {
+    acc.add(payload);
+    if (acc.done) break;
+  }
+  return acc.response();
 }

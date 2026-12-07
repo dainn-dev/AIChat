@@ -13,6 +13,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { AiMessageDto } from './ai-message.dto';
+import type { UsageSummary } from '../../usage/dto/usage-summary';
 import { Tone } from '../enums/tone.enum';
 
 /**
@@ -63,11 +64,4 @@ export interface ReplyResponse {
   usage: UsageSnapshot | null;
 }
 
-export interface UsageSnapshot {
-  replies_used: number;
-  replies_limit: number | null;
-  screenshots_used: number;
-  screenshots_limit: number | null;
-  /** Prepaid credits left (docs/credits-api.md). */
-  credits: number;
-}
+export type UsageSnapshot = UsageSummary;

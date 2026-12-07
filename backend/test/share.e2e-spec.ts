@@ -78,9 +78,9 @@ describe('Share contract P3 (e2e)', () => {
     expect(res.body.interest_score).toBeGreaterThanOrEqual(0);
     expect(res.body.interest_score).toBeLessThanOrEqual(100);
     expect(Array.isArray(res.body.suggested_replies)).toBe(true);
-    // Metered against the shared screenshot counter; analysis isn't re-metered.
+    // Metered into screenshot usage history; analysis isn't re-metered.
     expect(res.body.usage.screenshots_used).toBe(1);
-    expect(res.body.usage.screenshots_limit).toBe(5);
+    expect(res.body.usage.screenshots_limit).toBeNull();
 
     // Persisted with no raw image (retention policy).
     const shot = await ds.query(
@@ -104,7 +104,7 @@ describe('Share contract P3 (e2e)', () => {
     expect(me.body.usage.screenshots_used).toBe(0);
   });
 
-  it('counts each share against the daily screenshot quota', async () => {
+  it('charges and counts each share as one analysis', async () => {
     const token = await signup();
     await http().post('/v1/share/analyze').set(auth(token)).send(body());
     const second = await http()

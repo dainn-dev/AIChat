@@ -1,118 +1,181 @@
 import { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { ModuleRef } from '@nestjs/core';
+import { Repository } from 'typeorm';
 import { PosthogService } from '../../observability/posthog.service';
 import { UsageService } from '../../usage/usage.service';
+import { UsageContext } from '../../usage/usage-context';
+import { AiRequest } from '../entities/ai-request.entity';
 import { AiRequestType, AiSource } from '../enums/source.enum';
 import { AiRequestLogger, AiRequestRecord } from './ai-request-logger.service';
 
-describe('AiRequestLogger', () => {
-  let query: jest.Mock;
-  let recordSpend: jest.Mock;
-  let capture: jest.Mock;
-  let logger: AiRequestLogger;
-
-  const config = {
-    getOrThrow: () => ({
-      pricing: {
-        default: { inputUsdPer1M: 0.15, outputUsdPer1M: 0.6 },
-        models: [],
-      },
-    }),
-  } as unknown as ConfigService;
-
-  const make = (dataSource?: DataSource) =>
-    new AiRequestLogger(
-      { capture } as unknown as PosthogService,
-      { recordSpend } as unknown as UsageService,
-      config,
-      dataSource,
-    );
-
-  const RECORD: AiRequestRecord = {
-    userId: 'user-1',
-    conversationId: 'conv-1',
-    type: AiRequestType.Reply,
-    source: AiSource.Keyboard,
-    provider: 'openai',
-    model: 'gpt-4o-mini-2024-07-18',
+describe('AiRequestLogger spend', () => {
+  const posthog = { capture: jest.fn() } as unknown as PosthogService;
+  const config = (prices: Record<string, [number, number]>) =>
+    ({ get: () => ({ prices }) }) as unknown as ConfigService;
+  const rec = (over: Partial<AiRequestRecord> = {}): AiRequestRecord => ({
+    userId: 'u1',
+    type: AiRequestType.Translate,
+    source: AiSource.Extension,
+    provider: 'p',
+    model: 'fast',
     tokensIn: 1000,
     tokensOut: 500,
-    latencyMs: 820,
+    latencyMs: 10,
     status: 'ok',
-  };
-
-  beforeEach(() => {
-    query = jest.fn().mockResolvedValue([]);
-    recordSpend = jest.fn().mockResolvedValue(undefined);
-    capture = jest.fn();
-    logger = make({ query } as unknown as DataSource);
+    ...over,
   });
 
-  it('persists a metadata-only ai_requests row with the estimated cost', async () => {
-    await logger.record(RECORD);
+  it('prices a call in micro-USD by model, then by default', () => {
+    const logger = new AiRequestLogger(
+      posthog,
+      config({ fast: [0.1, 0.4], default: [1, 2] }),
+    );
+    expect(logger.costMicroUsd(rec())).toBe(1000 * 0.1 + 500 * 0.4);
+    expect(logger.costMicroUsd(rec({ model: 'other' }))).toBe(1000 + 1000);
+    expect(new AiRequestLogger(posthog).costMicroUsd(rec())).toBe(0);
+  });
 
-    expect(query).toHaveBeenCalledTimes(1);
-    const [sql, params] = query.mock.calls[0];
-    expect(sql).toContain('INSERT INTO ai_requests');
-    expect(sql).not.toMatch(/payload/);
-    expect(params).toEqual([
-      'user-1',
-      'conv-1',
-      'reply',
-      'keyboard',
-      'openai',
-      'gpt-4o-mini-2024-07-18',
+  it('persists exactly one metadata-only row per provider call', async () => {
+    const insert = jest.fn().mockResolvedValue(undefined);
+    const requests = { insert } as unknown as Repository<AiRequest>;
+    const logger = new AiRequestLogger(
+      posthog,
+      config({ fast: [0.1, 0.4] }),
+      undefined,
+      requests,
+    );
+
+    await logger.record(rec());
+
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u1',
+        usageEventId: null,
+        type: AiRequestType.Translate,
+        source: AiSource.Extension,
+        provider: 'p',
+        model: 'fast',
+        tokensIn: 1000,
+        tokensOut: 500,
+        latencyMs: 10,
+        status: 'ok',
+        costMicroUsd: '300',
+      }),
+    );
+    const inserted = insert.mock.calls[0][0] as Record<string, unknown>;
+    expect(inserted).not.toHaveProperty('requestPayload');
+    expect(inserted).not.toHaveProperty('responsePayload');
+  });
+
+  it('links provider rows to the active async-local usage event', async () => {
+    const insert = jest.fn().mockResolvedValue(undefined);
+    const context = new UsageContext();
+    const logger = new AiRequestLogger(
+      posthog,
+      config({}),
+      undefined,
+      { insert } as unknown as Repository<AiRequest>,
+      context,
+    );
+    await context.run(
+      '11111111-1111-4111-8111-111111111111',
+      () => logger.record(rec()),
+      'v2',
+    );
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        usageEventId: '11111111-1111-4111-8111-111111111111',
+      }),
+    );
+  });
+
+  it('never fails the AI call when audit persistence fails', async () => {
+    const requests = {
+      insert: jest.fn().mockRejectedValue(new Error('db down')),
+    } as unknown as Repository<AiRequest>;
+    const logger = new AiRequestLogger(
+      posthog,
+      config({}),
+      undefined,
+      requests,
+    );
+    await expect(logger.record(rec())).resolves.toBeUndefined();
+  });
+
+  it('records spend for the user and never fails the call', async () => {
+    const recordSpend = jest.fn().mockRejectedValue(new Error('db down'));
+    const recordProviderUsage = jest.fn().mockResolvedValue(undefined);
+    const providerCostMicroUsd = jest.fn(
+      (
+        _provider: string,
+        model: string,
+        _input: number,
+        _output: number,
+        version?: string,
+      ) =>
+        Promise.resolve(
+          model === 'unpriced' ? 0 : version === 'v2' ? 2000 : 1500,
+        ),
+    );
+    const usage = {
+      recordSpend,
+      recordProviderUsage,
+      providerCostMicroUsd,
+    } as unknown as UsageService;
+    const moduleRef = { get: jest.fn().mockReturnValue(usage) };
+    const context = new UsageContext();
+    const logger = new AiRequestLogger(
+      posthog,
+      config({ fast: [1, 1] }),
+      moduleRef as unknown as ModuleRef,
+      undefined,
+      context,
+    );
+
+    await expect(
+      context.run(
+        '11111111-1111-4111-8111-111111111111',
+        () => logger.record(rec()),
+        'v2',
+      ),
+    ).resolves.toBeUndefined();
+    expect(recordSpend).toHaveBeenCalledWith('u1', 2000);
+    expect(providerCostMicroUsd).toHaveBeenCalledWith(
+      'p',
+      'fast',
       1000,
       500,
-      820,
-      'ok',
-      null,
-      450, // 1000 * 0.15 + 500 * 0.6
-    ]);
-  });
-
-  it('adds the cost to the user spend counter', async () => {
-    await logger.record(RECORD);
-    expect(recordSpend).toHaveBeenCalledWith('user-1', 450);
-    expect(capture).toHaveBeenCalledWith(
-      'user-1',
-      'ai_request',
-      expect.objectContaining({ cost_micro_usd: 450 }),
+      'v2',
     );
-  });
-
-  it('records a row but no spend for a zero-cost call (stub, failed call)', async () => {
-    await logger.record({ ...RECORD, provider: 'stub' });
-    await logger.record({
-      ...RECORD,
-      tokensIn: 0,
-      tokensOut: 0,
-      status: 'error',
+    expect(recordProviderUsage).toHaveBeenCalledWith({
+      tokensIn: 1000,
+      tokensOut: 500,
+      costMicroUsd: 2000,
+      provider: 'p',
+      model: 'fast',
+      errorCode: undefined,
     });
 
-    expect(query).toHaveBeenCalledTimes(2);
+    recordSpend.mockClear();
+    await logger.record(rec({ userId: undefined }));
+    await logger.record(rec({ model: 'unpriced' }));
     expect(recordSpend).not.toHaveBeenCalled();
   });
 
-  it('skips persistence and spend when there is no user', async () => {
-    await logger.record({ ...RECORD, userId: undefined });
-    expect(query).not.toHaveBeenCalled();
-    expect(recordSpend).not.toHaveBeenCalled();
-    expect(capture).toHaveBeenCalledWith(
-      'anonymous',
-      'ai_request',
-      expect.anything(),
+  it('skips spend when no UsageService is in the app (DB-less hosts)', async () => {
+    const moduleRef = {
+      get: jest.fn(() => {
+        throw new Error('not found');
+      }),
+    };
+    const logger = new AiRequestLogger(
+      posthog,
+      config({ fast: [1, 1] }),
+      moduleRef as unknown as ModuleRef,
     );
-  });
-
-  it('never throws when the database or the spend counter fails', async () => {
-    query.mockRejectedValue(new Error('db down'));
-    recordSpend.mockRejectedValue(new Error('db down'));
-    await expect(logger.record(RECORD)).resolves.toBeUndefined();
-  });
-
-  it('still records spend with no database wired (DB-less module)', async () => {
-    await make(undefined).record(RECORD);
-    expect(recordSpend).toHaveBeenCalledWith('user-1', 450);
+    await expect(logger.record(rec())).resolves.toBeUndefined();
+    await logger.record(rec());
+    expect(moduleRef.get).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,10 +3,9 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiSource, MessageSender } from '../ai/enums/source.enum';
 import { Tier } from '../common/tiers';
-import { QuotaExceededException } from '../usage/exceptions/quota-exceeded.exception';
-import { SpendCapExceededException } from '../usage/exceptions/spend-cap-exceeded.exception';
 import { UsageMetric } from '../usage/usage.constants';
 import { UsageService } from '../usage/usage.service';
+import { requestCharge, Sku } from '../wallet/price-book';
 import { CreateScreenshotDto } from './dto/create-screenshot.dto';
 import { OcrFailedException } from './exceptions/ocr-failed.exception';
 import { ScreenshotsService } from './screenshots.service';
@@ -22,12 +21,7 @@ const USAGE = {
 
 describe('ScreenshotsService', () => {
   let service: ScreenshotsService;
-  let usage: jest.Mocked<
-    Pick<
-      UsageService,
-      'runWithQuota' | 'getUsageSummary' | 'assertUnderSpendCap'
-    >
-  >;
+  let usage: jest.Mocked<Pick<UsageService, 'meter' | 'getUsageSummary'>>;
   let pipeline: jest.Mocked<Pick<AiPipelineService, 'analyze'>>;
   let dataSourceQuery: jest.Mock;
   let managerQuery: jest.Mock;
@@ -50,11 +44,8 @@ describe('ScreenshotsService', () => {
     } as unknown as DataSource;
 
     usage = {
-      runWithQuota: jest.fn(
-        (_u, _t, _m, work: () => Promise<unknown>) => work() as never,
-      ),
+      meter: jest.fn((request) => request.work() as never),
       getUsageSummary: jest.fn().mockResolvedValue(USAGE),
-      assertUnderSpendCap: jest.fn().mockResolvedValue(undefined),
     };
     pipeline = { analyze: jest.fn() };
 
@@ -85,13 +76,8 @@ describe('ScreenshotsService', () => {
       expect(res.extracted_messages).toHaveLength(2);
       expect(res.usage).toEqual(USAGE);
 
-      // Quota was reserved for a screenshot.
-      expect(usage.runWithQuota).toHaveBeenCalledWith(
-        USER,
-        Tier.Free,
-        UsageMetric.Screenshot,
-        expect.any(Function),
-      );
+      // Upload is free: nothing calls an AI provider.
+      expect(usage.meter).not.toHaveBeenCalled();
 
       // Messages were written with the OCR source.
       const insert = managerQuery.mock.calls.find((c) =>
@@ -115,23 +101,23 @@ describe('ScreenshotsService', () => {
       expect(managerQuery.mock.calls[0][1][3]).toBe('share');
     });
 
-    it('rejects a blank OCR result without reserving quota (AC-O2)', async () => {
+    it('rejects a blank OCR result without charging (AC-O2)', async () => {
       const dto = { ...validDto(), ocr_text: '   ' };
 
       await expect(service.ingest(USER, Tier.Free, dto)).rejects.toBeInstanceOf(
         OcrFailedException,
       );
-      expect(usage.runWithQuota).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
       expect(managerQuery).not.toHaveBeenCalled();
     });
 
-    it('rejects a payload with no extracted messages without reserving quota (AC-O2)', async () => {
+    it('rejects a payload with no extracted messages without charging (AC-O2)', async () => {
       const dto = { ...validDto(), extracted_messages: [] };
 
       await expect(service.ingest(USER, Tier.Free, dto)).rejects.toBeInstanceOf(
         OcrFailedException,
       );
-      expect(usage.runWithQuota).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
 
     it('treats messages with only whitespace content as an OCR failure (AC-O2)', async () => {
@@ -143,18 +129,7 @@ describe('ScreenshotsService', () => {
       await expect(service.ingest(USER, Tier.Free, dto)).rejects.toBeInstanceOf(
         OcrFailedException,
       );
-      expect(usage.runWithQuota).not.toHaveBeenCalled();
-    });
-
-    it('propagates a quota error and persists nothing when the limit is reached (AC-O3)', async () => {
-      usage.runWithQuota.mockRejectedValueOnce(
-        new QuotaExceededException(UsageMetric.Screenshot, 5),
-      );
-
-      await expect(
-        service.ingest(USER, Tier.Free, validDto()),
-      ).rejects.toBeInstanceOf(QuotaExceededException);
-      expect(managerQuery).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
 
     it('appends to an owned conversation and 404s on an unowned one', async () => {
@@ -171,16 +146,16 @@ describe('ScreenshotsService', () => {
         ['conv-9', USER],
       ]);
 
-      // Unowned conversation → 404, no quota reserved.
+      // Unowned conversation → 404, nothing charged.
       dataSourceQuery.mockResolvedValueOnce([]);
-      usage.runWithQuota.mockClear();
+      usage.meter.mockClear();
       await expect(
         service.ingest(USER, Tier.Free, {
           ...validDto(),
           conversation_id: 'x',
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
-      expect(usage.runWithQuota).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
   });
 
@@ -247,14 +222,14 @@ describe('ScreenshotsService', () => {
         conversation_id: 'conv-kb',
       });
 
-    it('is rejected 400 CONVERSATION_NOT_APPENDABLE before any quota is reserved', async () => {
+    it('is rejected 400 CONVERSATION_NOT_APPENDABLE before any charge', async () => {
       dataSourceQuery.mockResolvedValueOnce([{ source: 'keyboard' }]);
       const err = await intoKeyboard().catch((e: unknown) => e);
       expect(err).toBeInstanceOf(BadRequestException);
       expect((err as BadRequestException).getResponse()).toEqual(
         expect.objectContaining({ code: 'CONVERSATION_NOT_APPENDABLE' }),
       );
-      expect(usage.runWithQuota).not.toHaveBeenCalled();
+      expect(usage.meter).not.toHaveBeenCalled();
       expect(managerQuery).not.toHaveBeenCalled();
     });
 
@@ -295,6 +270,47 @@ describe('ScreenshotsService', () => {
       );
       expect(res.interest_score).toBe(60);
       expect(res.usage).toEqual(USAGE);
+      // The analysis is the charged step: one flat chat.analyze.
+      expect(usage.meter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: USER,
+          tier: Tier.Free,
+          charge: expect.objectContaining({ sku: Sku.ChatAnalyze }),
+          estimate: expect.objectContaining({ charsIn: 5, images: 1 }),
+          surface: 'screenshot',
+          work: expect.any(Function),
+        }),
+      );
+      expect(requestCharge(UsageMetric.Screenshot, Sku.ChatAnalyze).vnd).toBe(
+        150,
+      );
+    });
+
+    it('charges every analysis, so re-analyzing is never free', async () => {
+      pipeline.analyze.mockResolvedValue({
+        summary: 's',
+        interest_score: 60,
+        suggested_replies: [],
+        red_flags: [],
+        degraded: false,
+      });
+      for (let i = 0; i < 2; i++) {
+        dataSourceQuery
+          .mockResolvedValueOnce([{ conversation_id: 'conv-1' }])
+          .mockResolvedValueOnce([{ sender: 'them', content: 'hi' }]);
+        await service.analyze(USER, Tier.Free, 'shot-1');
+      }
+      expect(usage.meter).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not charge when there is nothing to analyze', async () => {
+      dataSourceQuery
+        .mockResolvedValueOnce([{ conversation_id: 'conv-1' }])
+        .mockResolvedValueOnce([]);
+      await expect(
+        service.analyze(USER, Tier.Free, 'shot-1'),
+      ).rejects.toThrow();
+      expect(usage.meter).not.toHaveBeenCalled();
     });
 
     it('404s when the screenshot is missing or not owned', async () => {
@@ -302,21 +318,6 @@ describe('ScreenshotsService', () => {
       await expect(
         service.analyze(USER, Tier.Free, 'missing'),
       ).rejects.toBeInstanceOf(NotFoundException);
-    });
-
-    it('does not call the LLM once the user is at the spend cap', async () => {
-      dataSourceQuery
-        .mockResolvedValueOnce([{ conversation_id: 'conv-1' }])
-        .mockResolvedValueOnce([{ sender: 'them', content: 'hi' }]);
-      usage.assertUnderSpendCap.mockRejectedValue(
-        new SpendCapExceededException(20_000_000),
-      );
-
-      await expect(
-        service.analyze(USER, Tier.Pro, 'shot-1'),
-      ).rejects.toBeInstanceOf(SpendCapExceededException);
-      expect(usage.assertUnderSpendCap).toHaveBeenCalledWith(USER, 'pro');
-      expect(pipeline.analyze).not.toHaveBeenCalled();
     });
   });
 });

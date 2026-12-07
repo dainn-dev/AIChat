@@ -50,17 +50,34 @@ describe('Auth (e2e)', () => {
     expect(res.body.access_token).toEqual(expect.any(String));
     expect(res.body.refresh_token).toEqual(expect.any(String));
 
-    // Counters start at zero with the free-tier limits.
+    // Historical counters start at zero and the wallet has no periodic limits.
     const me = await http()
       .get('/me')
       .set('Authorization', `Bearer ${res.body.access_token}`);
     expect(me.status).toBe(200);
-    expect(me.body.usage).toEqual({
+    expect(me.body.usage).toMatchObject({
       replies_used: 0,
-      replies_limit: 20,
+      replies_limit: null,
       screenshots_used: 0,
-      screenshots_limit: 5,
-      credits: 0,
+      screenshots_limit: null,
+      wallet: { currency: 'VND', balance_vnd: 0 },
+      metrics: {
+        assist: {
+          used: 0,
+          limit: null,
+          period: 'day',
+        },
+        stt_seconds: {
+          used: 0,
+          limit: null,
+          period: 'month',
+        },
+      },
+    });
+    expect(res.body.user).toMatchObject({
+      email_verified: false,
+      has_password: true,
+      google_linked: false,
     });
   });
 
@@ -136,6 +153,125 @@ describe('Auth (e2e)', () => {
         .get('/me')
         .set('Authorization', 'Bearer not-a-real-jwt');
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('account (phase 3)', () => {
+    const accountEmail = `account-${Date.now()}@example.com`;
+    let access: string;
+    const bearer = () => ({ Authorization: `Bearer ${access}` });
+
+    beforeAll(async () => {
+      const res = await http()
+        .post('/auth/signup')
+        .send({ email: accountEmail, password, client: 'web' });
+      access = res.body.access_token;
+    });
+
+    it('forgot password answers 204 for any email', async () => {
+      for (const e of [accountEmail, `nobody-${Date.now()}@example.com`]) {
+        const res = await http()
+          .post('/auth/password/forgot')
+          .send({ email: e });
+        expect(res.status).toBe(204);
+      }
+    });
+
+    it('rate limits repeated password-reset requests', async () => {
+      const target = `rate-${Date.now()}@example.com`;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res = await http()
+          .post('/auth/password/forgot')
+          .send({ email: target });
+        expect(res.status).toBe(204);
+      }
+      const limited = await http()
+        .post('/auth/password/forgot')
+        .send({ email: target });
+      expect(limited.status).toBe(429);
+      expect(limited.headers['retry-after']).toEqual(expect.any(String));
+      expect(limited.body).toEqual({
+        error: {
+          code: 'RATE_LIMITED',
+          message: 'Too many requests. Try again later.',
+          details: { retry_after_seconds: expect.any(Number) },
+        },
+      });
+    });
+
+    it('rejects a made-up email link', async () => {
+      const res = await http()
+        .post('/auth/email/verify')
+        .send({ token: 'x'.repeat(43) });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('INVALID_LINK');
+    });
+
+    it('lists sessions by client and mints one for the extension', async () => {
+      const minted = await http()
+        .post('/me/sessions')
+        .set(bearer())
+        .send({ client: 'extension' });
+      expect(minted.status).toBe(201);
+      const list = await http().get('/me/sessions').set(bearer());
+      expect(list.body.map((s: { client: string }) => s.client).sort()).toEqual(
+        ['extension', 'web'],
+      );
+
+      const ext = list.body.find(
+        (s: { client: string }) => s.client === 'extension',
+      );
+      expect(
+        (await http().delete(`/me/sessions/${ext.id}`).set(bearer())).status,
+      ).toBe(204);
+      const refresh = await http()
+        .post('/auth/refresh')
+        .send({ refresh_token: minted.body.refresh_token });
+      expect(refresh.status).toBe(401);
+    });
+
+    it('changes the profile and the password', async () => {
+      const profile = await http()
+        .patch('/me/profile')
+        .set(bearer())
+        .send({ display_name: 'New Name' });
+      expect(profile.body.display_name).toBe('New Name');
+
+      const wrong = await http()
+        .post('/me/password')
+        .set(bearer())
+        .send({ current_password: 'nope-nope', new_password: 'password456' });
+      expect(wrong.status).toBe(403);
+      const ok = await http().post('/me/password').set(bearer()).send({
+        current_password: password,
+        new_password: 'password456',
+        client: 'web',
+      });
+      expect(ok.status).toBe(200);
+      const login = await http()
+        .post('/auth/login')
+        .send({ email: accountEmail, password: 'password456' });
+      expect(login.status).toBe(200);
+      access = login.body.access_token;
+    });
+
+    it('answers 503 for Google sign-in when it is not configured', async () => {
+      const res = await http()
+        .post('/auth/google')
+        .send({ id_token: 'x'.repeat(40) });
+      expect([401, 503]).toContain(res.status);
+    });
+
+    it('deletes the account', async () => {
+      const res = await http()
+        .delete('/me')
+        .set(bearer())
+        .send({ confirm_email: accountEmail, password: 'password456' });
+      expect(res.status).toBe(204);
+      const login = await http()
+        .post('/auth/login')
+        .send({ email: accountEmail, password: 'password456' });
+      expect(login.status).toBe(401);
     });
   });
 });

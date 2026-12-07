@@ -37,10 +37,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
       Sentry.captureException(exception);
     }
 
+    // A streamed response (SSE) already started: it reports its own errors.
+    if (response.headersSent) {
+      response.end();
+      return;
+    }
     response.status(status).json(envelope);
   }
 
-  private toEnvelope(exception: unknown): {
+  /** The status and envelope for `exception` (also used by SSE streams). */
+  toEnvelope(exception: unknown): {
     status: number;
     envelope: ErrorEnvelope;
   } {

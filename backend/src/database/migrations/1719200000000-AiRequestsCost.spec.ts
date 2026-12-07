@@ -17,12 +17,14 @@ describe('AiRequestsCost1719200000000', () => {
 
   it('adds model, error_code and a NOT NULL DEFAULT 0 cost column', async () => {
     const sql = await record('up');
-    expect(sql).toMatch(/ADD COLUMN "model" text/);
-    expect(sql).toMatch(/ADD COLUMN "error_code" text/);
+    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS "model" text/);
+    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS "error_code" text/);
     expect(sql).toMatch(
-      /ADD COLUMN "cost_micro_usd" bigint NOT NULL DEFAULT 0/,
+      /ADD COLUMN IF NOT EXISTS "cost_micro_usd" bigint NOT NULL DEFAULT 0/,
     );
-    expect(sql).toMatch(/CREATE INDEX "idx_ai_requests_created_at"/);
+    expect(sql).toMatch(
+      /CREATE INDEX IF NOT EXISTS "idx_ai_requests_created_at"/,
+    );
   });
 
   it('drops everything it added on down', async () => {

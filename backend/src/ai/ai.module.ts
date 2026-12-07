@@ -1,10 +1,12 @@
 import { Logger, Module, Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { LlmConfig, MemoryConfig } from '../config/configuration';
 import { UsageModule } from '../usage/usage.module';
 import { EmbeddingModule } from './embedding/embedding.module';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
+import { AiRequest } from './entities/ai-request.entity';
 import { AiPipelineService } from './pipeline/ai-pipeline.service';
 import { Normalizer } from './pipeline/normalizer';
 import { ContextBuilder } from './pipeline/context-builder';
@@ -75,8 +77,11 @@ const memoryRetrieverFactory: Provider = {
 };
 
 @Module({
-  // UsageModule: `/ai/*` quota + spend cap, and `AiRequestLogger` records spend.
-  imports: [EmbeddingModule, UsageModule],
+  imports: [
+    EmbeddingModule,
+    TypeOrmModule.forFeature([AiRequest]),
+    UsageModule,
+  ],
   controllers: [AiController],
   providers: [
     AiService,

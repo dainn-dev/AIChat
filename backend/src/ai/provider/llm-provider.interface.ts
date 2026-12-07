@@ -10,6 +10,8 @@ export const LLM_PROVIDER = Symbol('LLM_PROVIDER');
 export interface LlmPrompt {
   system: string;
   user: string;
+  /** Images sent with `user` as data URLs (vision); needs a vision model. */
+  images?: string[];
 }
 
 export interface LlmCompletionRequest {
@@ -20,6 +22,14 @@ export interface LlmCompletionRequest {
   expectJson?: boolean;
   /** Soft cap on output size; providers may honor it as max_tokens. */
   maxOutputTokens?: number;
+  /** Model to use instead of the provider's default for `type` (per-plan routing). */
+  model?: string;
+  /** Sampling temperature; the provider default when unset. */
+  temperature?: number;
+  /** Longer than the configured request timeout, for long outputs. */
+  timeoutMs?: number;
+  /** Aborts the upstream call, e.g. when the client disconnects. */
+  signal?: AbortSignal;
 }
 
 export interface LlmCompletionResult {
@@ -40,4 +50,13 @@ export interface LlmCompletionResult {
 export interface LlmProvider {
   readonly name: string;
   complete(request: LlmCompletionRequest): Promise<LlmCompletionResult>;
+  /**
+   * Streams the answer, calling `onDelta` with each piece of text, and
+   * resolves with the whole result. Optional: callers fall back to
+   * {@link complete} and emit the whole text as one delta.
+   */
+  stream?(
+    request: LlmCompletionRequest,
+    onDelta: (delta: string) => void,
+  ): Promise<LlmCompletionResult>;
 }

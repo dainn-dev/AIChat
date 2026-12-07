@@ -3,6 +3,7 @@ import { AiPipelineService } from '../ai/pipeline/ai-pipeline.service';
 import { AiSource, MessageSender } from '../ai/enums/source.enum';
 import { OutputLang } from '../ai/enums/output-lang.enum';
 import { Tone } from '../ai/enums/tone.enum';
+import { ChatRole } from '../ai/enums/chat-role.enum';
 import { Tier } from '../common/tiers';
 import { ConversationsService } from '../conversations/conversations.service';
 import { UsageService } from '../usage/usage.service';
@@ -30,20 +31,13 @@ function build() {
       .fn()
       .mockResolvedValue({ replies: suggestions, stickerTags: STICKER_TAGS }),
     rewrite: jest.fn().mockResolvedValue('rewritten'),
-    write: jest.fn().mockResolvedValue('Chúc sếp sinh nhật vui vẻ!'),
-    correct: jest.fn().mockResolvedValue('Tối nay bạn rảnh không?'),
-    analyze: jest.fn().mockResolvedValue({
-      summary: 'Hai bạn đang hẹn đi cà phê.',
-      interest_score: 72,
-      suggested_replies: suggestions,
-      red_flags: [{ code: 'pressure', message: 'Hơi hối thúc' }],
-      degraded: false,
-    }),
+    proofread: jest.fn().mockResolvedValue('proofread'),
+    summarize: jest.fn().mockResolvedValue('summarize'),
+    compose: jest.fn().mockResolvedValue('compose'),
+    chat: jest.fn().mockResolvedValue('chat'),
   };
   const usage = {
-    runWithQuota: jest.fn(
-      async (_u: string, _t: unknown, _m: unknown, fn: () => unknown) => fn(),
-    ),
+    meter: jest.fn(async (request: { work: () => unknown }) => request.work()),
     getUsageSummary: jest.fn().mockResolvedValue(USAGE),
   };
   const conversations = {
@@ -165,67 +159,104 @@ describe('KeyboardService.rewrite (Android Phase 0)', () => {
   });
 });
 
-describe('KeyboardService.summarize', () => {
-  const summarizeDto = {
-    conversation: [{ sender: MessageSender.Them, content: 'cafe ko?' }],
-    lang: OutputLang.Vi,
-    contact_label: 'Linh',
-  };
-
-  it('meters one generation and passes lang and the memory scope', async () => {
+describe('KeyboardService.proofread', () => {
+  it('meters the call and returns the corrected text with usage', async () => {
     const { service, pipeline, usage } = build();
-    await service.summarize(user, summarizeDto);
-    expect(usage.runWithQuota).toHaveBeenCalledTimes(1);
-    expect(pipeline.analyze).toHaveBeenCalledWith(
-      { messages: summarizeDto.conversation, lang: OutputLang.Vi },
-      { source: AiSource.Keyboard, userId: 'user-1', contactLabel: 'Linh' },
-    );
-  });
-
-  it('returns the summary, score, red flags and usage without suggested replies', async () => {
-    const { service } = build();
-    const res = await service.summarize(user, summarizeDto);
-    expect(res).toEqual({
-      summary: 'Hai bạn đang hẹn đi cà phê.',
-      interest_score: 72,
-      red_flags: [{ code: 'pressure', message: 'Hơi hối thúc' }],
-      degraded: false,
-      usage: USAGE,
-    });
-  });
-
-  it('never stores the conversation', async () => {
-    const { service, conversations } = build();
-    await service.summarize(user, summarizeDto);
-    expect(conversations.persistKeyboardCapture).not.toHaveBeenCalled();
-  });
-});
-
-describe('KeyboardService.correct', () => {
-  it('meters one generation and returns the corrected text with usage', async () => {
-    const { service, pipeline, usage } = build();
-    const res = await service.correct(user, { text: 'toi nay ban ranh ko' });
-    expect(usage.runWithQuota).toHaveBeenCalledTimes(1);
-    expect(pipeline.correct).toHaveBeenCalledWith(
-      { text: 'toi nay ban ranh ko' },
+    pipeline.proofread.mockResolvedValue('hello');
+    const res = await service.proofread(user, { text: 'helo' });
+    expect(pipeline.proofread).toHaveBeenCalledWith(
+      { text: 'helo' },
       { source: AiSource.Keyboard, userId: 'user-1' },
     );
-    expect(res).toEqual({ text: 'Tối nay bạn rảnh không?', usage: USAGE });
+    expect(usage.meter).toHaveBeenCalled();
+    expect(res).toEqual({ text: 'hello', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.proofread.mockRejectedValue(new BadGatewayException());
+    await expect(service.proofread(user, { text: 'x' })).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
   });
 });
 
-describe('KeyboardService.write', () => {
-  it('meters one generation and passes instruction and lang', async () => {
+describe('KeyboardService.summarize', () => {
+  it('meters the call and returns the summary with usage', async () => {
     const { service, pipeline, usage } = build();
-    const res = await service.write(user, {
-      instruction: 'chúc sinh nhật sếp',
+    pipeline.summarize.mockResolvedValue('- point');
+    const res = await service.summarize(user, {
+      text: 'long',
       lang: OutputLang.Vi,
     });
-    expect(usage.runWithQuota).toHaveBeenCalledTimes(1);
-    expect(pipeline.write).toHaveBeenCalledWith(
-      { instruction: 'chúc sinh nhật sếp', lang: OutputLang.Vi },
+    expect(pipeline.summarize).toHaveBeenCalledWith(
+      { text: 'long', lang: OutputLang.Vi },
       { source: AiSource.Keyboard, userId: 'user-1' },
     );
-    expect(res).toEqual({ text: 'Chúc sếp sinh nhật vui vẻ!', usage: USAGE });
+    expect(usage.meter).toHaveBeenCalled();
+    expect(res).toEqual({ text: '- point', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.summarize.mockRejectedValue(new BadGatewayException());
+    await expect(service.summarize(user, { text: 'x' })).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('KeyboardService.compose', () => {
+  it('meters the call and returns the text with usage', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.compose.mockResolvedValue('Dear landlord');
+    const res = await service.compose(user, {
+      instruction: 'thank landlord',
+      tone: Tone.Formal,
+      lang: OutputLang.En,
+    });
+    expect(pipeline.compose).toHaveBeenCalledWith(
+      { instruction: 'thank landlord', tone: Tone.Formal, lang: OutputLang.En },
+      { source: AiSource.Keyboard, userId: 'user-1' },
+    );
+    expect(usage.meter).toHaveBeenCalled();
+    expect(res).toEqual({ text: 'Dear landlord', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.compose.mockRejectedValue(new BadGatewayException());
+    await expect(
+      service.compose(user, { instruction: 'x' }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('KeyboardService.chat', () => {
+  const messages = [{ role: ChatRole.User, content: 'hi' }];
+
+  it('meters the call, returns text with usage and persists nothing', async () => {
+    const { service, pipeline, usage, conversations } = build();
+    pipeline.chat.mockResolvedValue('Hello!');
+    const res = await service.chat(user, { messages, lang: OutputLang.En });
+    expect(pipeline.chat).toHaveBeenCalledWith(
+      { turns: messages, lang: OutputLang.En },
+      { source: AiSource.Keyboard, userId: 'user-1' },
+    );
+    expect(usage.meter).toHaveBeenCalled();
+    expect(conversations.persistKeyboardCapture).not.toHaveBeenCalled();
+    expect(res).toEqual({ text: 'Hello!', usage: USAGE });
+  });
+
+  it('does not fetch usage when the provider fails', async () => {
+    const { service, pipeline, usage } = build();
+    pipeline.chat.mockRejectedValue(new BadGatewayException());
+    await expect(service.chat(user, { messages })).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+    expect(usage.getUsageSummary).not.toHaveBeenCalled();
   });
 });

@@ -1,18 +1,17 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { InjectDataSource } from '@nestjs/typeorm';
+import { ModuleRef } from '@nestjs/core';
 import * as Sentry from '@sentry/node';
-import { DataSource } from 'typeorm';
+import { Repository } from 'typeorm';
 import { LlmConfig } from '../../config/configuration';
-import { PosthogService } from '../../observability/posthog.service';
 import { UsageService } from '../../usage/usage.service';
+import { PosthogService } from '../../observability/posthog.service';
+import { UsageContext } from '../../usage/usage-context';
+import { AiRequest } from '../entities/ai-request.entity';
 import { AiRequestType, AiSource } from '../enums/source.enum';
-import { costMicroUsd, LlmPricing } from './llm-pricing';
 
-/**
- * One audited pipeline call. Field names mirror the `ai_requests` table columns
- * (DAI-124 §2 / WS-2).
- */
+/** One content-free audit entry for a single provider call. */
 export interface AiRequestRecord {
   userId?: string;
   conversationId?: string;
@@ -27,48 +26,51 @@ export interface AiRequestRecord {
   errorCode?: string;
 }
 
-/**
- * Records every pipeline call — provider, latency, token counts, estimated
- * cost, status (DAI-124 §1.2 FR-P7; WS-4 AC "logs provider/latency/tokens to
- * ai_requests and to Sentry/PostHog").
- *
- * Writes the app log, a PostHog event, a Sentry breadcrumb, one `ai_requests`
- * row (metadata only, never message content), and adds the cost to the user's
- * `spend_counters` for today, which `UsageService.assertUnderSpendCap` checks
- * before the next call (DAI-124 §5.10).
- *
- * Bookkeeping is best-effort: a DB failure is logged and swallowed so it can
- * never fail or replace the result of the AI call itself. With no database
- * wired (the DB-less e2e module) the row is skipped.
- */
+/** Logs provider metadata and cost; never receives request or response content. */
 @Injectable()
 export class AiRequestLogger {
   private readonly logger = new Logger(AiRequestLogger.name);
-  private readonly pricing: LlmPricing;
+  private readonly prices: LlmConfig['prices'];
+  private usage?: UsageService | null;
 
   constructor(
     private readonly posthog: PosthogService,
-    private readonly usage: UsageService,
-    config: ConfigService,
-    @Optional() @InjectDataSource() private readonly dataSource?: DataSource,
+    @Optional() config?: ConfigService,
+    @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional()
+    @InjectRepository(AiRequest)
+    private readonly requests?: Repository<AiRequest>,
+    @Optional() private readonly usageContext?: UsageContext,
   ) {
-    this.pricing = config.getOrThrow<LlmConfig>('llm').pricing;
+    this.prices = config?.get<LlmConfig>('llm')?.prices ?? {};
+  }
+
+  private spendRecorder(): UsageService | null {
+    if (this.usage === undefined) {
+      try {
+        this.usage =
+          this.moduleRef?.get(UsageService, { strict: false }) ?? null;
+      } catch {
+        this.usage = null;
+      }
+    }
+    return this.usage;
+  }
+
+  /** LLM_PRICES uses USD per million tokens, numerically micro-USD per token. */
+  costMicroUsd(
+    record: Pick<AiRequestRecord, 'model' | 'tokensIn' | 'tokensOut'>,
+  ): number {
+    const [inPrice, outPrice] = this.prices[record.model] ??
+      this.prices.default ?? [0, 0];
+    return record.tokensIn * inPrice + record.tokensOut * outPrice;
   }
 
   async record(record: AiRequestRecord): Promise<void> {
-    const cost = costMicroUsd(
-      this.pricing,
-      record.provider,
-      record.model,
-      record.tokensIn,
-      record.tokensOut,
-    );
-
     this.logger.log(
       `ai_request type=${record.type} source=${record.source} ` +
         `provider=${record.provider} model=${record.model} ` +
         `tokens_in=${record.tokensIn} tokens_out=${record.tokensOut} ` +
-        `cost_micro_usd=${cost} ` +
         `latency_ms=${record.latencyMs} status=${record.status}` +
         (record.errorCode ? ` error=${record.errorCode}` : ''),
     );
@@ -80,7 +82,6 @@ export class AiRequestLogger {
       model: record.model,
       tokens_in: record.tokensIn,
       tokens_out: record.tokensOut,
-      cost_micro_usd: cost,
       latency_ms: record.latencyMs,
       status: record.status,
       ...(record.errorCode ? { error_code: record.errorCode } : {}),
@@ -91,59 +92,87 @@ export class AiRequestLogger {
       type: 'default',
       level: record.status === 'error' ? 'error' : 'info',
       message: `ai_request:${record.type}`,
-      data: { ...record, costMicroUsd: cost },
+      data: { ...record },
     });
 
-    // `ai_requests.user_id` is NOT NULL and spend is per user: an anonymous
-    // call (none today; every route is authenticated) is logged above only.
-    if (!record.userId) return;
-    await Promise.all([
-      this.persist(record, cost),
-      this.addSpend(record.userId, cost),
-    ]);
-  }
-
-  private async persist(record: AiRequestRecord, cost: number): Promise<void> {
-    if (!this.dataSource) return;
-    try {
-      // The conversation is resolved by sub-select so a conversation erased
-      // mid-call stores NULL instead of failing the row on the FK.
-      await this.dataSource.query(
-        `INSERT INTO ai_requests
-           (user_id, conversation_id, type, source, provider, model,
-            tokens_in, tokens_out, latency_ms, status, error_code, cost_micro_usd)
-         VALUES ($1, (SELECT id FROM conversations WHERE id = $2), $3, $4, $5,
-                 $6, $7, $8, $9, $10, $11, $12)`,
-        [
-          record.userId,
-          record.conversationId ?? null,
-          record.type,
-          record.source,
+    const usageForEvent = record.userId ? this.spendRecorder() : null;
+    let cost = this.costMicroUsd(record);
+    if (usageForEvent) {
+      try {
+        cost = await usageForEvent.providerCostMicroUsd(
           record.provider,
           record.model,
           record.tokensIn,
           record.tokensOut,
-          record.latencyMs,
-          record.status,
-          record.errorCode ?? null,
-          cost,
-        ],
-      );
-    } catch (err) {
-      this.logger.error(
-        `Failed to persist ai_request (type=${record.type})`,
-        err instanceof Error ? err.stack : String(err),
-      );
+          this.usageContext?.current()?.priceVersion,
+        );
+      } catch (err) {
+        this.logger.error(
+          `Failed to load provider price for ${record.model}`,
+          err instanceof Error ? err.stack : String(err),
+        );
+      }
+    }
+    await this.persist(record, cost);
+
+    // Provider accounting is separate from the one customer wallet charge.
+    if (usageForEvent) {
+      await usageForEvent
+        .recordProviderUsage({
+          tokensIn: record.tokensIn,
+          tokensOut: record.tokensOut,
+          costMicroUsd: cost,
+          provider: record.provider,
+          model: record.model,
+          errorCode: record.errorCode,
+        })
+        .catch((err: unknown) =>
+          this.logger.error(
+            `Failed to add provider usage for ${record.userId}`,
+            err instanceof Error ? err.stack : String(err),
+          ),
+        );
+    }
+
+    const usage = cost > 0 && record.userId ? usageForEvent : null;
+    if (usage && record.userId) {
+      await usage
+        .recordSpend(record.userId, cost)
+        .catch((err: unknown) =>
+          this.logger.error(
+            `Failed to record spend for ${record.userId}`,
+            err instanceof Error ? err.stack : String(err),
+          ),
+        );
     }
   }
 
-  private async addSpend(userId: string, cost: number): Promise<void> {
-    if (cost <= 0) return;
+  /** Metadata only. Anonymous calls have no user FK and are not persisted. */
+  private async persist(
+    record: AiRequestRecord,
+    costMicroUsd: number,
+  ): Promise<void> {
+    if (!this.requests || !record.userId) return;
     try {
-      await this.usage.recordSpend(userId, cost);
+      await this.requests.insert({
+        userId: record.userId,
+        usageEventId: this.usageContext?.current()?.usageEventId ?? null,
+        conversationId: record.conversationId ?? null,
+        type: record.type,
+        source: record.source,
+        provider: record.provider,
+        model: record.model,
+        tokensIn: record.tokensIn,
+        tokensOut: record.tokensOut,
+        latencyMs: record.latencyMs,
+        status: record.status,
+        errorCode: record.errorCode ?? null,
+        costMicroUsd: String(Math.round(costMicroUsd)),
+      });
     } catch (err) {
+      // Audit persistence is best-effort and must never fail provider work.
       this.logger.error(
-        `Failed to record spend for user ${userId}`,
+        `Failed to persist ai_request for ${record.userId}`,
         err instanceof Error ? err.stack : String(err),
       );
     }

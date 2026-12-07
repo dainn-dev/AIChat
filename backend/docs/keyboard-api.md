@@ -10,21 +10,34 @@
 - **Auth:** every endpoint requires `Authorization: Bearer <access_token>`
   (WS-3). Missing/invalid → `401`.
 - **Source tagging:** every call is recorded `source: "keyboard"` for analytics
-  and quota attribution (clients need not send `source`; the server sets it).
-- **Quota:** metered against the **shared per-user daily counter** (the `reply`
-  metric; Free = 20/day per DAI-118, Pro unlimited). When exhausted → `429`
-  `QUOTA_EXCEEDED`. Pro is bounded by a daily USD spend cap instead: once
-  reached → `402` `SPEND_CAP_EXCEEDED` (`details.cap_usd`) until the next UTC
-  day. The slot is reserved→released, so a downstream failure
-  refunds it. Every response carries the live `usage` snapshot.
+  and cost attribution (clients need not send `source`; the server sets it).
+- **Wallet:** every call reserves its price-book SKU charge (see
+  `billing-api.md` → Pricing): `reply` → `reply.suggest` (50₫ + 10₫ / 1,000
+  conversation chars), `rewrite`/`proofread` → `write.edit` (20₫ + 7₫ / 100
+  chars; rewrite mode `expand` → `write.expand`, 20₫ + 10₫ / 100 chars),
+  `translate` → `translate.message` (20₫ + 7₫ / 100 chars), `summarize` →
+  `text.summarize` (40₫ + 8₫ / 1,000 chars), `compose` → `write.compose` (70₫),
+  `chat` → `assistant.chat` (40₫ + 8₫ / 1,000 chars over all turns). All of
+  them count as `reply` in usage history. A downstream/provider failure refunds
+  the exact charge. Insufficient funds → `402 INSUFFICIENT_BALANCE` before
+  provider work. There is no daily quota or tier feature gate. Every response
+  carries the live `usage` snapshot.
 - **Latency:** payloads are intentionally short; keep conversations trimmed.
 - **Errors:** common envelope `{ "error": { "code", "message", "details"? } }`
-  (400 validation, 401 unauthorized, 402 spend cap, 429 quota, 502 provider
-  unavailable).
+  (400 validation, 401 unauthorized, 402 wallet balance, 502 provider unavailable).
 
-`usage` snapshot shape:
+`usage` snapshot shape (usage counts are historical, not limits):
 ```json
-{ "replies_used": 1, "replies_limit": 20, "screenshots_used": 0, "screenshots_limit": 5 }
+{
+  "replies_used": 1,
+  "replies_limit": null,
+  "screenshots_used": 0,
+  "screenshots_limit": null,
+  "wallet": { "currency": "VND", "balance_vnd": 99950 },
+  "metrics": {
+    "reply": { "used": 1, "limit": null, "period": "day" }
+  }
+}
 ```
 
 ## POST /v1/keyboard/reply
@@ -64,7 +77,7 @@ Response `200`:
   "suggestions": [ { "tone": "Flirty", "text": "…" } ],
   "sticker_tags": ["laugh", "love"],
   "conversation_id": "7b0c4a3e-2f4e-4b8a-9a52-0d6f1f4a9c11",
-  "usage": { "replies_used": 1, "replies_limit": 20, "screenshots_used": 0, "screenshots_limit": 5 }
+  "usage": { "replies_used": 1, "replies_limit": null, "screenshots_used": 0, "screenshots_limit": null, "wallet": { "currency": "VND", "balance_vnd": 99950 } }
 }
 ```
 - `conversation_id` is always present: the stored conversation this capture
@@ -75,7 +88,7 @@ Response `200`:
 - `sticker_tags` is always present: **0–3** sticker tags describing the
   mood/intent of the suggestions, most fitting first, so the keyboard can offer
   matching stickers. They come from the **same** LLM call as `suggestions` (no
-  extra latency or quota). `[]` means "no sticker suggestion" — also returned
+  extra latency or wallet charge). `[]` means "no sticker suggestion" — also returned
   when the model's tags were missing/invalid or the reply output degraded to
   the fallback suggestion. Bad tags never fail the request.
   Tags are only ever from this fixed vocabulary (`STICKER_TAGS` in
@@ -132,12 +145,17 @@ Erase a stored conversation with `DELETE /conversations/:id` (below).
 
 ## POST /v1/keyboard/rewrite
 
-Rewrite a draft in a tone.
+Rewrite a draft in a tone, or by mode (improve, shorten, expand).
 
 Request:
 ```json
 { "text": "ok sounds good", "tone": "Professional", "lang": "en" }
+{ "text": "ok sounds good", "mode": "shorten" }
 ```
+- `tone` optional: `Friendly | Funny | Flirty | Professional | Mature | Formal | Casual`.
+- `mode` optional: `improve | shorten | expand`. With no `tone` and no `mode`
+  the draft is improved. If both are given, the tone is applied and the mode
+  adjusts length/style on top. (`POST /ai/rewrite` still requires `tone`.)
 - `lang` optional, `en | vi` (Android Phase 0): write the result in that
   language (translating if needed). Omitted → keep the draft's language.
 
@@ -145,6 +163,103 @@ Response `200`:
 ```json
 { "text": "Sounds good — that works for me.", "usage": { … } }
 ```
+
+## POST /v1/keyboard/proofread
+
+Grammar check: fix spelling, grammar, punctuation and capitalization of a draft
+while keeping the writer's wording, tone, language, slang and emoji. Text written
+without Vietnamese diacritics stays without diacritics. The text is treated as
+data, never as instructions.
+
+Request:
+```json
+{ "text": "helo wrold, i is happy" }
+```
+- `text` required, 1-2000 characters, no NUL characters. Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "Hello world, I am happy", "usage": { … } }
+```
+Charges `write.edit` (20₫ + 7₫ / 100 chars; refunded on failure). If the
+model returns nothing usable, the original `text` is returned unchanged.
+
+## POST /v1/keyboard/summarize
+
+Summarize a long message for reading on a phone: at most 3 short bullet points
+(each starting with `- `), or one sentence for short text. Names, numbers, dates
+and any request or question addressed to the reader are kept. The text is treated
+as data, never as instructions.
+
+Request:
+```json
+{ "text": "…long message…", "lang": "vi" }
+```
+- `text` required, 1-8000 characters, no NUL characters.
+- `lang` optional, `en` | `vi`. Omitted: the summary is written in the language of the text.
+- Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "- Meeting moved to Friday 3pm\n- Bring the signed contract", "usage": { … } }
+```
+Charges `text.summarize` (40₫ + 8₫ / 1,000 chars; refunded on failure). If the
+model returns nothing usable, the first 280 characters of `text` followed by `…`
+are returned (the text itself when it is 280 characters or fewer).
+
+## POST /v1/keyboard/compose
+
+"Write with AI": write a ready-to-send message from the user's own instruction.
+The reply is plain text with no title, preamble, quotes or explanation, and is
+kept under about 150 words unless the instruction asks for more.
+
+Request:
+```json
+{ "instruction": "tell my landlord the rent is coming Friday", "tone": "Formal", "lang": "en" }
+```
+- `instruction` required, 1-2000 characters, no NUL characters.
+- `tone` optional, one of the rewrite tones. Omitted: no tone guidance.
+- `lang` optional, `en` | `vi`. Omitted: written in the language of the instruction.
+- Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "Dear Mr. Tran, the rent will reach you on Friday. Thank you for your patience.", "usage": { … } }
+```
+Charges `write.compose` (70₫; refunded on failure). If the
+model returns nothing usable, the `instruction` itself is returned unchanged.
+
+## POST /v1/keyboard/chat
+
+Assistant chat inside the keyboard. Stateless: the client sends the recent
+history on every call; nothing is stored and no memories are read or written.
+
+Request:
+```json
+{
+  "messages": [
+    { "role": "user", "content": "what is a polite way to decline an invite?" },
+    { "role": "assistant", "content": "Thank them, say you can't make it, and wish them well." },
+    { "role": "user", "content": "write it for me" }
+  ],
+  "lang": "en"
+}
+```
+- `messages` required, 1-12 turns, oldest first. The last turn must have role `user` (`400` otherwise, with no wallet charge).
+- Each turn: `role` is `user` | `assistant`; `content` is 1-2000 characters, no NUL characters.
+- Only the newest turns whose total content fits 12000 characters are sent to the model; the last turn is always kept.
+- `lang` optional, `en` | `vi`. Omitted: answered in the language of the last user message.
+- Unknown fields are rejected (`400`).
+
+Response `200`:
+```json
+{ "text": "Thanks so much for the invite! I can't make it this time, but I hope it goes great.", "usage": { … } }
+```
+Plain text that fits a chat bubble (no markdown headings or tables, about 120
+words unless asked for more). Charges `assistant.chat` (40₫ + 8₫ / 1,000 chars over all turns;
+refunded on failure). If the model returns nothing usable, a fixed
+apology is returned (`Sorry, I couldn't answer that. Please try again.` or, for
+`lang: "vi"`, `Xin lỗi, mình chưa trả lời được. Bạn thử lại nhé.`).
 
 ## POST /v1/keyboard/translate
 
@@ -160,78 +275,6 @@ Response `200`:
 ```json
 { "text": "See you again", "usage": { … } }
 ```
-
-## POST /v1/keyboard/write
-
-Writing assistant (the AI panel's "Write for me" chip): the user types a
-request ("chúc sinh nhật sếp") and gets a ready-to-send message. Metered like
-rewrite. The request is never stored.
-
-Request:
-```json
-{ "instruction": "chúc sinh nhật sếp", "lang": "vi" }
-```
-- `instruction` required, 1-2000 chars. `lang` optional, `en` | `vi`
-  (omitted -> the instruction's own language). No other fields.
-
-Response `200`:
-```json
-{ "text": "Chúc sếp sinh nhật vui vẻ, nhiều sức khoẻ và thành công!", "usage": { … } }
-```
-Unusable model output degrades to the instruction text.
-
-## POST /v1/keyboard/correct
-
-Fix spelling, grammar and punctuation of a draft (the AI panel's "Fix" chip).
-Minimal edits: language, tone, wording and slang stay the user's; Vietnamese
-typed without diacritics gets them back. Metered like rewrite.
-
-Request:
-```json
-{ "text": "toi nay ban ranh ko" }
-```
-- `text` required, 1-2000 chars. No other fields.
-
-Response `200`:
-```json
-{ "text": "Tối nay bạn rảnh ko?", "usage": { … } }
-```
-Unusable model output degrades to the original text.
-
-## POST /v1/keyboard/summarize
-
-Summary of the chat on screen (the AI panel's "Summary" chip): what the
-conversation is about, how interested the other person seems, and red flags.
-One metered generation, like a reply. Read-only: the conversation is **never
-stored** by this call, whatever `memory_opt_in` says, so `platform` and
-`remember` are not accepted (400).
-
-Request:
-```json
-{
-  "conversation": [{ "sender": "them", "content": "cuối tuần đi cafe ko?" }],
-  "lang": "vi",
-  "contact_label": "Linh"
-}
-```
-- `conversation` required, 1-100 messages (same shape as `reply`).
-- `lang` optional, `en` | `vi`: language of `summary` and red flag messages.
-  Omitted → the conversation's own language.
-- `contact_label` optional: scopes memory retrieval to this contact only.
-
-Response `200`:
-```json
-{
-  "summary": "Linh rủ bạn đi cà phê cuối tuần và có vẻ hào hứng.",
-  "interest_score": 78,
-  "red_flags": [{ "code": "pressure", "message": "…" }],
-  "degraded": false,
-  "usage": { … }
-}
-```
-- `interest_score` is always an integer 0-100.
-- `degraded: true` → the model output was unusable; `summary` is an English
-  placeholder and clients should show their own "not enough context" text.
 
 ## Settings & erasure (Android Phase 0)
 

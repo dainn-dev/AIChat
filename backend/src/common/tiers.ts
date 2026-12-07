@@ -1,15 +1,25 @@
 /**
- * Monetization tiers (DAI-124 §1, epic DAI-119).
+ * Legacy account tiers (DAI-124 §1, epic DAI-119).
  *
- *   Free → metered daily quotas (replies / screenshots)
- *   Pro  → unlimited
- *
- * The concrete per-tier limits live in config (`usage.free` / `usage.pro`) and
- * are owned by `UsageService` — the single source of truth that both enforces
- * quotas and reports them via `GET /me`. This module only defines the tier
- * enum itself, which is shared across auth, usage and the AI pipeline.
+ * Wallet billing no longer uses tiers for quotas, sales or feature access.
+ * They remain in JWTs, historical payment records and the `user_tier` Postgres
+ * enum for wire/database compatibility; keep these strings stable. Backend
+ * model selection may still use per-tier model configuration during migration.
  */
 export enum Tier {
   Free = 'free',
+  Plus = 'plus',
   Pro = 'pro',
+  Max = 'max',
 }
+
+/** Cheapest first: the order upgrades go in. */
+export const TIER_ORDER: readonly Tier[] = [
+  Tier.Free,
+  Tier.Plus,
+  Tier.Pro,
+  Tier.Max,
+];
+
+export const isTier = (v: unknown): v is Tier =>
+  typeof v === 'string' && (TIER_ORDER as readonly string[]).includes(v);

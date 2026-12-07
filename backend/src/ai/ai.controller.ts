@@ -19,7 +19,7 @@ import { AnalyzeRequestDto, AnalyzeResponse } from './dto/analyze.dto';
  * `messages[]` / `text` (stateless).
  *
  * Every call is a paid LLM call, so the routes require a bearer token and each
- * is metered through `UsageService.runWithQuota` (daily quota + spend cap),
+ * is metered through `UsageService.meter` (prepaid VND wallet),
  * exactly like the keyboard surface.
  */
 @Controller('ai')

@@ -6,8 +6,8 @@ import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter
 
 /**
  * End-to-end QA of the keyboard backend contract (P4-1 / DAI-136). Verifies the
- * three endpoints work over the pipeline, require auth, and are metered against
- * the shared per-user daily counter (each call increments `replies_used`).
+ * three endpoints work over the pipeline, require auth, and are metered into
+ * per-user usage history (each call increments `replies_used`).
  */
 describe('Keyboard contract P4-1 (e2e)', () => {
   let app: INestApplication;
@@ -71,9 +71,10 @@ describe('Keyboard contract P4-1 (e2e)', () => {
     expect(res.body.sticker_tags).toEqual(['great', 'yes']);
     // Not opted into memory (default) → nothing persisted (Android Phase 0).
     expect(res.body.conversation_id).toBeNull();
-    // Metered against the shared per-user reply counter.
+    // Usage is historical; wallet billing has no periodic quota.
     expect(res.body.usage.replies_used).toBe(1);
-    expect(res.body.usage.replies_limit).toBe(20);
+    expect(res.body.usage.replies_limit).toBeNull();
+    expect(res.body.usage.wallet).toEqual({ currency: 'VND', balance_vnd: 0 });
   });
 
   it('POST /v1/keyboard/rewrite returns rewritten text + usage', async () => {
@@ -100,6 +101,84 @@ describe('Keyboard contract P4-1 (e2e)', () => {
     expect(typeof res.body.text).toBe('string');
     expect(res.body.text.length).toBeGreaterThan(0);
     expect(res.body.usage.replies_used).toBe(1);
+  });
+
+  it('POST /v1/keyboard/proofread returns corrected text and meters one reply', async () => {
+    const token = await signup();
+    const prior = await http()
+      .post('/v1/keyboard/rewrite')
+      .set(auth(token))
+      .send({ text: 'hi', tone: 'Funny' });
+    const usedBefore = prior.body.usage.replies_used as number;
+
+    const res = await http()
+      .post('/v1/keyboard/proofread')
+      .set(auth(token))
+      .send({ text: 'helo' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.text).toBe('(proofread) helo');
+    expect(res.body.usage.replies_used).toBe(usedBefore + 1);
+  });
+
+  it('POST /v1/keyboard/summarize returns a summary and meters one reply', async () => {
+    const token = await signup();
+    const prior = await http()
+      .post('/v1/keyboard/rewrite')
+      .set(auth(token))
+      .send({ text: 'hi', tone: 'Funny' });
+    const usedBefore = prior.body.usage.replies_used as number;
+
+    const res = await http()
+      .post('/v1/keyboard/summarize')
+      .set(auth(token))
+      .send({ text: 'a long message to condense', lang: 'en' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.text).toBe('- (summary) a long message to condense');
+    expect(res.body.usage.replies_used).toBe(usedBefore + 1);
+  });
+
+  it('POST /v1/keyboard/compose returns composed text and meters one reply', async () => {
+    const token = await signup();
+    const prior = await http()
+      .post('/v1/keyboard/rewrite')
+      .set(auth(token))
+      .send({ text: 'hi', tone: 'Funny' });
+    const usedBefore = prior.body.usage.replies_used as number;
+
+    const res = await http()
+      .post('/v1/keyboard/compose')
+      .set(auth(token))
+      .send({ instruction: 'thank my landlord', tone: 'Formal' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.text).toBe('(composed) thank my landlord');
+    expect(res.body.usage.replies_used).toBe(usedBefore + 1);
+  });
+
+  it('POST /v1/keyboard/chat returns an answer and meters one reply', async () => {
+    const token = await signup();
+    const prior = await http()
+      .post('/v1/keyboard/rewrite')
+      .set(auth(token))
+      .send({ text: 'hi', tone: 'Funny' });
+    const usedBefore = prior.body.usage.replies_used as number;
+
+    const res = await http()
+      .post('/v1/keyboard/chat')
+      .set(auth(token))
+      .send({
+        messages: [
+          { role: 'user', content: 'first' },
+          { role: 'assistant', content: 'ok' },
+          { role: 'user', content: 'what is 2+2?' },
+        ],
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.text).toBe('(assistant) what is 2+2?');
+    expect(res.body.usage.replies_used).toBe(usedBefore + 1);
   });
 
   it('shares one per-user counter across reply/rewrite/translate', async () => {

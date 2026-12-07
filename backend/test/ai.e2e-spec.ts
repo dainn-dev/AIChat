@@ -14,29 +14,37 @@ import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter
 import configuration, { AuthConfig } from '../src/config/configuration';
 import { UsageModule } from '../src/usage/usage.module';
 import { UsageService } from '../src/usage/usage.service';
-import { SpendCapExceededException } from '../src/usage/exceptions/spend-cap-exceeded.exception';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { AiRequest } from '../src/ai/entities/ai-request.entity';
+import { InsufficientBalanceException } from '../src/wallet/exceptions/insufficient-balance.exception';
+import { MeterRequest } from '../src/usage/meter.types';
+import { Sku } from '../src/wallet/price-book';
+import { UsageMetric } from '../src/usage/usage.constants';
 
 const USAGE = {
   replies_used: 1,
-  replies_limit: 20,
+  replies_limit: null,
   screenshots_used: 0,
-  screenshots_limit: 5,
+  screenshots_limit: null,
+  wallet: { currency: 'VND', balance_vnd: 1000 },
 };
 
 const usage = {
-  runWithQuota: jest.fn(
-    (_u: string, _t: string, _m: string, work: () => Promise<unknown>) =>
-      work(),
-  ),
+  meter: jest.fn((input: MeterRequest<unknown>) => input.work()),
   getUsageSummary: jest.fn(),
   recordSpend: jest.fn(),
+  providerCostMicroUsd: jest.fn().mockResolvedValue(0),
+  recordProviderUsage: jest.fn().mockResolvedValue(undefined),
 };
 
 /** Stands in for UsageModule (which needs Postgres) in this DB-less spec. */
 @Global()
 @Module({
-  providers: [{ provide: UsageService, useValue: usage }],
-  exports: [UsageService],
+  providers: [
+    { provide: UsageService, useValue: usage },
+    { provide: getRepositoryToken(AiRequest), useValue: { insert: jest.fn() } },
+  ],
+  exports: [UsageService, getRepositoryToken(AiRequest)],
 })
 class FakeUsageModule {}
 
@@ -66,6 +74,8 @@ describe('AI endpoints (e2e)', () => {
     })
       .overrideModule(UsageModule)
       .useModule(FakeUsageModule)
+      .overrideProvider(getRepositoryToken(AiRequest))
+      .useValue({ insert: jest.fn() })
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -95,7 +105,7 @@ describe('AI endpoints (e2e)', () => {
   });
 
   beforeEach(() => {
-    usage.runWithQuota.mockClear();
+    usage.meter.mockClear();
     usage.getUsageSummary.mockReset().mockResolvedValue(USAGE);
   });
 
@@ -113,7 +123,7 @@ describe('AI endpoints (e2e)', () => {
       const res = await request(app.getHttpServer()).post(path).send(body);
       expect(res.status).toBe(401);
     }
-    expect(usage.runWithQuota).not.toHaveBeenCalled();
+    expect(usage.meter).not.toHaveBeenCalled();
   });
 
   it('POST /ai/reply returns >=1 reply tagged with the requested tone (AC-R1)', async () => {
@@ -131,11 +141,16 @@ describe('AI endpoints (e2e)', () => {
     // Sticker suggestions are keyboard-only.
     expect(res.body).not.toHaveProperty('sticker_tags');
     // Metered as one reply for the token's user and tier.
-    expect(usage.runWithQuota).toHaveBeenCalledWith(
-      'user-1',
-      'free',
-      'reply',
-      expect.any(Function),
+    expect(usage.meter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        tier: 'free',
+        charge: expect.objectContaining({
+          metric: UsageMetric.Reply,
+          sku: Sku.ReplySuggest,
+        }),
+        work: expect.any(Function),
+      }),
     );
   });
 
@@ -145,7 +160,7 @@ describe('AI endpoints (e2e)', () => {
     expect(res.status).toBe(200);
     expect(typeof res.body.text).toBe('string');
     expect(res.body.text.length).toBeGreaterThan(0);
-    expect(usage.runWithQuota).toHaveBeenCalledTimes(1);
+    expect(usage.meter).toHaveBeenCalledTimes(1);
   });
 
   it('POST /ai/analyze returns structured analysis with a clamped score (AC-N1)', async () => {
@@ -159,12 +174,19 @@ describe('AI endpoints (e2e)', () => {
     expect(res.body.interest_score).toBeLessThanOrEqual(100);
     expect(res.body.suggested_replies.length).toBeGreaterThanOrEqual(1);
     expect(Array.isArray(res.body.red_flags)).toBe(true);
-    expect(usage.runWithQuota).toHaveBeenCalledTimes(1);
+    expect(usage.meter).toHaveBeenCalledTimes(1);
   });
 
-  it('returns 402 SPEND_CAP_EXCEEDED when the spend cap blocks the call', async () => {
-    usage.runWithQuota.mockImplementationOnce(() =>
-      Promise.reject(new SpendCapExceededException(20_000_000)),
+  it('returns 402 INSUFFICIENT_BALANCE when the wallet cannot fund the call', async () => {
+    usage.meter.mockImplementationOnce(() =>
+      Promise.reject(
+        new InsufficientBalanceException({
+          metric: UsageMetric.Reply,
+          units: 1,
+          requiredVnd: 50,
+          balanceVnd: 0,
+        }),
+      ),
     );
 
     const res = await post('/ai/reply').send({
@@ -173,7 +195,7 @@ describe('AI endpoints (e2e)', () => {
     });
 
     expect(res.status).toBe(402);
-    expect(res.body.error.code).toBe('SPEND_CAP_EXCEEDED');
+    expect(res.body.error.code).toBe('INSUFFICIENT_BALANCE');
   });
 
   it('rejects an invalid tone with the common error envelope', async () => {

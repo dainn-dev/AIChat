@@ -113,6 +113,24 @@ describe('KeyboardReplyDto.remember (Android Phase 0)', () => {
 });
 
 describe('KeyboardRewriteDto (Android Phase 0)', () => {
+  it('accepts a rewrite with only a mode', async () => {
+    expect(
+      await errorsFor(KeyboardRewriteDto, { text: 'ok', mode: 'shorten' }),
+    ).toEqual([]);
+  });
+
+  it.each(['Formal', 'Casual'])('accepts tone=%s', async (tone) => {
+    expect(await errorsFor(KeyboardRewriteDto, { text: 'ok', tone })).toEqual(
+      [],
+    );
+  });
+
+  it('rejects an unknown mode', async () => {
+    expect(
+      await errorsFor(KeyboardRewriteDto, { text: 'ok', mode: 'poem' }),
+    ).toContain('mode');
+  });
+
   it('accepts an optional lang', async () => {
     expect(
       await errorsFor(KeyboardRewriteDto, {

@@ -10,7 +10,7 @@ export class AiContentReports1719400000000 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TABLE "ai_content_reports" (
+      CREATE TABLE IF NOT EXISTS "ai_content_reports" (
         "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         "user_id" uuid NOT NULL,
         "surface" text NOT NULL,
@@ -24,7 +24,7 @@ export class AiContentReports1719400000000 implements MigrationInterface {
       );
     `);
     await queryRunner.query(
-      `CREATE INDEX "idx_ai_content_reports_open" ON "ai_content_reports" ("created_at") WHERE "reviewed_at" IS NULL;`,
+      `CREATE INDEX IF NOT EXISTS "idx_ai_content_reports_open" ON "ai_content_reports" ("created_at") WHERE "reviewed_at" IS NULL;`,
     );
   }
 

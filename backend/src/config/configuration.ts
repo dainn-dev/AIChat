@@ -1,6 +1,3 @@
-import { LlmPricing, parseModelPrices } from '../ai/logging/llm-pricing';
-import { CreditPack, parseCreditPacks } from '../payments/credit-packs';
-
 /**
  * Typed application configuration, loaded from validated environment variables.
  * Access via `ConfigService.get('<namespace>')`.
@@ -9,6 +6,13 @@ export interface AppConfig {
   nodeEnv: string;
   port: number;
   corsOrigins: string[];
+  /** Number of trusted reverse-proxy hops used to resolve `request.ip`. */
+  trustProxyHops: number;
+}
+
+export interface RateLimitConfig {
+  /** HMAC secret used before rate-limit subjects are persisted. */
+  keySecret: string;
 }
 
 export interface DatabaseConfig {
@@ -37,41 +41,21 @@ export interface ObservabilityConfig {
   posthogHost: string;
 }
 
-/**
- * Per-tier usage limits. `null` for a dimension means "unlimited".
- *
- * `dailySpendCapMicroUsd` is the per-user, per-day LLM spend ceiling in
- * micro-USD (1e-6 USD). It bounds abuse on the Pro "unlimited" plan
- * (DAI-124 §5.10) even when reply/screenshot counts are uncapped.
- */
-export interface TierLimits {
-  repliesPerDay: number | null;
-  screenshotsPerDay: number | null;
-  dailySpendCapMicroUsd: number | null;
-}
-
-export interface UsageConfig {
-  free: TierLimits;
-  pro: TierLimits;
-}
+/** @deprecated Historical prepaid-plan records only; plans are no longer sold. */
+export type BillingPeriod = 'month' | 'year';
+/** @deprecated Historical prepaid-plan records only; plans are no longer sold. */
+export type PaidTier = 'plus' | 'pro' | 'max';
 
 /**
- * Prepaid credits sold by VietQR bank transfer through payOS
- * (docs/credits-api.md). `provider` resolves to `payos` when all three payOS
- * keys are set, else `stub` outside production (local/tests) and `disabled`
- * in production, so a misconfigured server never hands out fake checkouts.
+ * Pay-as-you-go wallet: top-up boundaries and whether charging is on. Prices
+ * are the versioned price book in `src/wallet/price-book.ts`.
  */
-export interface PaymentsConfig {
-  provider: 'payos' | 'stub' | 'disabled';
-  payosClientId?: string;
-  payosApiKey?: string;
-  payosChecksumKey?: string;
-  payosBaseUrl: string;
-  /** Where payOS sends the browser after paying / cancelling. */
-  returnUrl: string;
-  cancelUrl: string;
-  orderTtlMinutes: number;
-  packs: CreditPack[];
+export interface WalletConfig {
+  /** False in local/test by default; production charges unless explicitly disabled. */
+  chargingEnabled: boolean;
+  minTopupVnd: number;
+  maxTopupVnd: number;
+  topupStepVnd: number;
 }
 
 /**
@@ -91,12 +75,14 @@ export interface LlmConfig {
   requestTimeoutMs: number;
   maxRepairRetries: number;
   /**
-   * USD per 1M tokens used to estimate each call's cost for `ai_requests` and
-   * the daily spend cap. `default` (`LLM_PRICE_INPUT_USD_PER_1M` /
-   * `LLM_PRICE_OUTPUT_USD_PER_1M`, gpt-4o-mini list prices) applies to any
-   * model not matched by a `LLM_MODEL_PRICES` prefix. The stub costs 0.
+   * Legacy per-tier model overrides (`LLM_MODEL_FREE` …). These may affect
+   * model selection but never wallet prices or feature access. Unset → default.
    */
-  pricing: LlmPricing;
+  tierModels: Partial<Record<'free' | 'plus' | 'pro' | 'max', string>>;
+  /** Model for image input (`LLM_VISION_MODEL`); unset → the selected text model. */
+  visionModel?: string;
+  /** Legacy env fallback for deployments not yet seeded into provider_prices. */
+  prices: Record<string, [number, number]>;
 }
 
 /**
@@ -142,6 +128,21 @@ export interface MemoryConfig {
 }
 
 /** Redis connection for the BullMQ extraction queue (MS-4 / DAI-149). */
+/**
+ * Speech-to-text relay (`/v1/stt/stream`). The server holds the provider key;
+ * clients only see the relay protocol. Provider: `soniox` (transcribes and
+ * translates), `deepgram` (transcribes; the LLM translates) or `stub`
+ * (keyless, deterministic; local/test).
+ */
+export interface SttConfig {
+  provider: 'soniox' | 'deepgram' | 'stub';
+  apiKey?: string;
+  sonioxModel: string;
+  deepgramModel: string;
+  /** Concurrent streams per user (a session streams tab and mic). */
+  maxStreamsPerUser: number;
+}
+
 export interface RedisConfig {
   host: string;
   port: number;
@@ -156,6 +157,37 @@ export interface AuthConfig {
   refreshTokenTtlDays: number;
   /** bcrypt cost factor for password hashing. */
   bcryptRounds: number;
+  /** OAuth client ids whose Google ID tokens are accepted (`GOOGLE_CLIENT_IDS`). */
+  googleClientIds: string[];
+  /** Base URL of the web portal, for links in emails (`PORTAL_URL`). */
+  portalUrl: string;
+  /** Lifetime of an email verification link, in hours. */
+  verifyEmailTtlHours: number;
+  /** Lifetime of a password reset link, in minutes. */
+  resetPasswordTtlMinutes: number;
+}
+
+/**
+ * Outgoing email. `resend` sends through the Resend HTTP API; `log` (no key)
+ * only logs that a message would be sent, never its link.
+ */
+export interface MailConfig {
+  provider: 'resend' | 'log';
+  apiKey?: string;
+  /** Sender, e.g. `Chippi <no-reply@example.com>`. */
+  from: string;
+}
+
+/** Payments through PayOS (VietQR bank transfer). */
+export interface BillingConfig {
+  payos: {
+    clientId?: string;
+    apiKey?: string;
+    checksumKey?: string;
+    baseUrl: string;
+  };
+  /** How long a wallet top-up checkout link stays payable. */
+  linkTtlMinutes: number;
 }
 
 const toBool = (value: string | undefined, fallback = false): boolean => {
@@ -177,33 +209,39 @@ const toFloat = (value: string | undefined, fallback: number): number => {
   return Number.isFinite(n) ? n : fallback;
 };
 
-/**
- * Parse a USD-per-1M-token price. Unlike {@link toFloat}, a set-but-invalid
- * value throws: a typo must not silently fall back and under-bill the cap.
- */
-const toPrice = (value: string | undefined, fallback: number): number => {
-  if (value === undefined || value.trim() === '') return fallback;
-  const n = Number(value.trim());
-  if (!Number.isFinite(n) || n < 0) {
-    throw new Error(`Invalid LLM price "${value}" (USD per 1M tokens, >= 0)`);
+/** `LLM_PRICES` JSON: `{"model": [inUsdPerMTok, outUsdPerMTok], "default": [..]}`. */
+function toPrices(value: string | undefined): Record<string, [number, number]> {
+  if (!value?.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(value);
+    const out: Record<string, [number, number]> = {};
+    if (parsed && typeof parsed === 'object') {
+      for (const [model, pair] of Object.entries(parsed)) {
+        if (
+          Array.isArray(pair) &&
+          pair.length === 2 &&
+          pair.every((n) => Number.isFinite(n) && n >= 0)
+        ) {
+          out[model] = [pair[0] as number, pair[1] as number];
+        }
+      }
+    }
+    return out;
+  } catch {
+    return {};
   }
-  return n;
-};
+}
 
-/**
- * Parse an optional USD spend cap (e.g. "20" or "20.50") into micro-USD.
- * An unset/blank/`unlimited`/`0` value disables the cap (returns `null`).
- */
-const toSpendCapMicroUsd = (value: string | undefined): number | null => {
-  if (value === undefined) return null;
-  const trimmed = value.trim().toLowerCase();
-  if (trimmed === '' || trimmed === 'unlimited' || trimmed === 'none') {
-    return null;
+/** `STT_PROVIDER`, else the provider whose key is set, else the stub. */
+function sttProvider(): SttConfig['provider'] {
+  const explicit = process.env.STT_PROVIDER?.trim();
+  if (explicit === 'soniox' || explicit === 'deepgram' || explicit === 'stub') {
+    return explicit;
   }
-  const usd = parseFloat(trimmed);
-  if (!Number.isFinite(usd) || usd <= 0) return null;
-  return Math.round(usd * 1_000_000);
-};
+  if (process.env.SONIOX_API_KEY?.trim()) return 'soniox';
+  if (process.env.DEEPGRAM_API_KEY?.trim()) return 'deepgram';
+  return 'stub';
+}
 
 export default () => ({
   app: {
@@ -213,7 +251,16 @@ export default () => ({
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
+    trustProxyHops: toInt(process.env.TRUST_PROXY_HOPS, 0),
   } satisfies AppConfig,
+  rateLimit: {
+    // A separate secret is preferable. Falling back to the JWT secret keeps
+    // local/test bootable while still making stored subjects non-reversible.
+    keySecret:
+      process.env.RATE_LIMIT_KEY_SECRET?.trim() ||
+      process.env.JWT_ACCESS_SECRET ||
+      'dev-rate-limit-secret-change-me',
+  } satisfies RateLimitConfig,
   database: {
     url: process.env.DATABASE_URL,
     host: process.env.DATABASE_HOST ?? 'localhost',
@@ -239,57 +286,15 @@ export default () => ({
     posthogApiKey: process.env.POSTHOG_API_KEY,
     posthogHost: process.env.POSTHOG_HOST ?? 'https://us.i.posthog.com',
   } satisfies ObservabilityConfig,
-  usage: {
-    free: {
-      repliesPerDay: toInt(process.env.USAGE_FREE_REPLIES_PER_DAY, 20),
-      screenshotsPerDay: toInt(process.env.USAGE_FREE_SCREENSHOTS_PER_DAY, 5),
-      // Free tier is bounded by counts; no separate spend cap unless set.
-      dailySpendCapMicroUsd: toSpendCapMicroUsd(
-        process.env.USAGE_FREE_DAILY_SPEND_CAP_USD,
-      ),
-    },
-    pro: {
-      repliesPerDay: null,
-      screenshotsPerDay: null,
-      // Default Pro abuse ceiling: $20/user/day. Set to "unlimited" to disable.
-      dailySpendCapMicroUsd: toSpendCapMicroUsd(
-        process.env.USAGE_PRO_DAILY_SPEND_CAP_USD ?? '20',
-      ),
-    },
-  } satisfies UsageConfig,
-  payments: (() => {
-    const payosClientId = process.env.PAYOS_CLIENT_ID?.trim() || undefined;
-    const payosApiKey = process.env.PAYOS_API_KEY?.trim() || undefined;
-    const payosChecksumKey =
-      process.env.PAYOS_CHECKSUM_KEY?.trim() || undefined;
-    const configured = Boolean(
-      payosClientId && payosApiKey && payosChecksumKey,
-    );
-    const publicBase = (
-      process.env.PUBLIC_BASE_URL?.trim() || 'http://localhost:3000'
-    ).replace(/\/+$/, '');
-    return {
-      provider: configured
-        ? 'payos'
-        : process.env.NODE_ENV === 'production'
-          ? 'disabled'
-          : 'stub',
-      payosClientId,
-      payosApiKey,
-      payosChecksumKey,
-      payosBaseUrl: (
-        process.env.PAYOS_BASE_URL?.trim() || 'https://api-merchant.payos.vn'
-      ).replace(/\/+$/, ''),
-      returnUrl:
-        process.env.PAYMENTS_RETURN_URL?.trim() ||
-        `${publicBase}/v1/payments/return`,
-      cancelUrl:
-        process.env.PAYMENTS_CANCEL_URL?.trim() ||
-        `${publicBase}/v1/payments/cancel`,
-      orderTtlMinutes: toInt(process.env.PAYMENTS_ORDER_TTL_MINUTES, 15),
-      packs: parseCreditPacks(process.env.CREDIT_PACKS),
-    } satisfies PaymentsConfig;
-  })(),
+  wallet: {
+    chargingEnabled: toBool(
+      process.env.WALLET_CHARGING_ENABLED,
+      process.env.NODE_ENV === 'production',
+    ),
+    minTopupVnd: toInt(process.env.WALLET_MIN_TOPUP_VND, 10_000),
+    maxTopupVnd: toInt(process.env.WALLET_MAX_TOPUP_VND, 10_000_000),
+    topupStepVnd: toInt(process.env.WALLET_TOPUP_STEP_VND, 1_000),
+  } satisfies WalletConfig,
   llm: {
     // Decision #1: default to the OpenAI-compatible provider when a key is
     // available, else the keyless deterministic stub (local/test). An explicit
@@ -305,13 +310,14 @@ export default () => ({
       10,
     ),
     maxRepairRetries: parseInt(process.env.LLM_MAX_REPAIR_RETRIES ?? '1', 10),
-    pricing: {
-      default: {
-        inputUsdPer1M: toPrice(process.env.LLM_PRICE_INPUT_USD_PER_1M, 0.15),
-        outputUsdPer1M: toPrice(process.env.LLM_PRICE_OUTPUT_USD_PER_1M, 0.6),
-      },
-      models: parseModelPrices(process.env.LLM_MODEL_PRICES),
+    tierModels: {
+      free: process.env.LLM_MODEL_FREE?.trim() || undefined,
+      plus: process.env.LLM_MODEL_PLUS?.trim() || undefined,
+      pro: process.env.LLM_MODEL_PRO?.trim() || undefined,
+      max: process.env.LLM_MODEL_MAX?.trim() || undefined,
     },
+    visionModel: process.env.LLM_VISION_MODEL?.trim() || undefined,
+    prices: toPrices(process.env.LLM_PRICES),
   } satisfies LlmConfig,
   embedding: {
     // Mirrors the LLM provider resolution: `openai` when a key is present
@@ -352,6 +358,17 @@ export default () => ({
       200,
     ),
   } satisfies MemoryConfig,
+  stt: {
+    provider: sttProvider(),
+    apiKey:
+      process.env.STT_API_KEY?.trim() ||
+      process.env.SONIOX_API_KEY?.trim() ||
+      process.env.DEEPGRAM_API_KEY?.trim() ||
+      undefined,
+    sonioxModel: process.env.STT_SONIOX_MODEL?.trim() || 'stt-rt-v4',
+    deepgramModel: process.env.STT_DEEPGRAM_MODEL?.trim() || 'nova-3',
+    maxStreamsPerUser: toInt(process.env.STT_MAX_STREAMS_PER_USER, 2),
+  } satisfies SttConfig,
   redis: {
     host: process.env.REDIS_HOST ?? 'localhost',
     port: toInt(process.env.REDIS_PORT, 6379),
@@ -369,5 +386,31 @@ export default () => ({
       10,
     ),
     bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS ?? '10', 10),
+    googleClientIds: (process.env.GOOGLE_CLIENT_IDS ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+    portalUrl: (process.env.PORTAL_URL || 'http://localhost:3001').replace(
+      /\/+$/,
+      '',
+    ),
+    verifyEmailTtlHours: toInt(process.env.VERIFY_EMAIL_TTL_HOURS, 48),
+    resetPasswordTtlMinutes: toInt(process.env.RESET_PASSWORD_TTL_MINUTES, 60),
   } satisfies AuthConfig,
+  mail: {
+    provider: process.env.RESEND_API_KEY?.trim() ? 'resend' : 'log',
+    apiKey: process.env.RESEND_API_KEY?.trim() || undefined,
+    from: process.env.MAIL_FROM?.trim() || 'Chippi <no-reply@localhost>',
+  } satisfies MailConfig,
+  billing: {
+    payos: {
+      clientId: process.env.PAYOS_CLIENT_ID?.trim() || undefined,
+      apiKey: process.env.PAYOS_API_KEY?.trim() || undefined,
+      checksumKey: process.env.PAYOS_CHECKSUM_KEY?.trim() || undefined,
+      baseUrl: (
+        process.env.PAYOS_BASE_URL?.trim() || 'https://api-merchant.payos.vn'
+      ).replace(/\/+$/, ''),
+    },
+    linkTtlMinutes: toInt(process.env.BILLING_LINK_TTL_MINUTES, 15),
+  } satisfies BillingConfig,
 });

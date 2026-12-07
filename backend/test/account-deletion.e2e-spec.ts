@@ -5,8 +5,6 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { dataSignature } from '../src/payments/payos.provider';
-import { STUB_CHECKSUM_KEY } from '../src/payments/stub-payment.provider';
 
 /**
  * `POST /me/delete-account` (Google Play account-deletion requirement): the
@@ -56,18 +54,11 @@ describe('Account deletion (e2e)', () => {
         conversation: [{ sender: 'them', content: 'hi' }],
         tone: 'Friendly',
       });
-    const order = await http()
-      .post('/v1/credits/orders')
-      .set(auth(token))
-      .send({ pack_id: 'p500' });
-    const data = {
-      orderCode: order.body.order_code,
-      amount: 29000,
-      code: '00',
-    };
-    await http()
-      .post('/v1/payments/payos/webhook')
-      .send({ data, signature: dataSignature(STUB_CHECKSUM_KEY, data) });
+    const [order] = await db.query(
+      `INSERT INTO wallet_topup_orders (user_id, amount_vnd, status, link_expires_at)
+       VALUES ($1, 29000, 'paid', now()) RETURNING id`,
+      [userId],
+    );
 
     const wrong = await http()
       .post('/me/delete-account')
@@ -89,8 +80,9 @@ describe('Account deletion (e2e)', () => {
       'auth_sessions',
       'usage_counters',
       'ai_requests',
-      'credit_balances',
-      'credit_ledger',
+      'wallets',
+      'wallet_ledger',
+      'usage_events',
     ]) {
       expect(
         await count(`SELECT count(*) n FROM ${table} WHERE user_id = $1`),
@@ -99,8 +91,8 @@ describe('Account deletion (e2e)', () => {
     // The payment record stays, without the user.
     const kept: Array<{ user_id: string | null; status: string }> =
       await db.query(
-        `SELECT user_id, status FROM payment_orders WHERE id = $1`,
-        [order.body.id],
+        `SELECT user_id, status FROM wallet_topup_orders WHERE id = $1`,
+        [order.id],
       );
     expect(kept).toEqual([{ user_id: null, status: 'paid' }]);
 

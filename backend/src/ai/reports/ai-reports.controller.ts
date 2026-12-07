@@ -19,11 +19,15 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AuthenticatedUser } from '../../auth/jwt-payload';
 import { PosthogService } from '../../observability/posthog.service';
+import { RateLimit } from '../../rate-limit/rate-limit.decorator';
+import { RateLimitGuard } from '../../rate-limit/rate-limit.guard';
 
 export enum ReportSurface {
   Keyboard = 'keyboard',
   Share = 'share',
   App = 'app',
+  Extension = 'extension',
+  Live = 'live',
 }
 
 export enum ReportAction {
@@ -62,13 +66,9 @@ export class CreateAiReportDto {
   content!: string;
 }
 
-/**
- * `POST /v1/ai/reports`: report offensive or harmful AI output (Google Play
- * generative-AI policy). Stored for review in `ai_content_reports`; PostHog
- * gets a content-free count. Review with SQL (docs/ai-content-reports.md).
- */
+/** In-app reporting required by Google Play's generative-AI policy. */
 @Controller('v1/ai/reports')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RateLimitGuard)
 export class AiReportsController {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -77,6 +77,12 @@ export class AiReportsController {
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
+  @RateLimit({
+    name: 'ai-report-user',
+    limit: 20,
+    windowMs: 60 * 60_000,
+    subject: 'user',
+  })
   async create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateAiReportDto,

@@ -16,16 +16,16 @@ export class AiRequestsCost1719200000000 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(
-      `ALTER TABLE "ai_requests" ADD COLUMN "model" text;`,
+      `ALTER TABLE "ai_requests" ADD COLUMN IF NOT EXISTS "model" text;`,
     );
     await queryRunner.query(
-      `ALTER TABLE "ai_requests" ADD COLUMN "error_code" text;`,
+      `ALTER TABLE "ai_requests" ADD COLUMN IF NOT EXISTS "error_code" text;`,
     );
     await queryRunner.query(
-      `ALTER TABLE "ai_requests" ADD COLUMN "cost_micro_usd" bigint NOT NULL DEFAULT 0;`,
+      `ALTER TABLE "ai_requests" ADD COLUMN IF NOT EXISTS "cost_micro_usd" bigint NOT NULL DEFAULT 0;`,
     );
     await queryRunner.query(
-      `CREATE INDEX "idx_ai_requests_created_at" ON "ai_requests" ("created_at");`,
+      `CREATE INDEX IF NOT EXISTS "idx_ai_requests_created_at" ON "ai_requests" ("created_at");`,
     );
   }
 

@@ -6,8 +6,7 @@ Production runs on a Raspberry Pi behind a Cloudflare tunnel
 (`https://chat-api.dainn.online`, see [`deploy/pi/README.md`](./deploy/pi/README.md)).
 
 Implemented: auth (JWT + refresh sessions), the unified AI pipeline (reply,
-rewrite, analyze, translate, correct, write, summarize), usage quotas and the
-Pro spend cap, screenshots (on-device OCR, server stores the messages), share,
+rewrite, analyze, translate, correct, write, summarize), prepaid VND wallet and usage-based billing, screenshots (on-device OCR, server stores the messages), share,
 keyboard, keyboard conversation capture and erasure, and the memory engine
 (pgvector retrieval + BullMQ extraction). See [`../CLAUDE.md`](../CLAUDE.md) for
 the architecture and [`docs/`](./docs) for the client contracts.
@@ -41,11 +40,11 @@ runs and tests pass with no external account.
 Every failure responds with the common envelope:
 
 ```json
-{ "error": { "code": "QUOTA_EXCEEDED", "message": "…", "details": {} } }
+{ "error": { "code": "INSUFFICIENT_BALANCE", "message": "…", "details": {} } }
 ```
 
-Common codes: `UNAUTHORIZED` (401), validation (400), `SPEND_CAP_EXCEEDED`
-(402), `QUOTA_EXCEEDED` (429), provider failure (502).
+Common codes: `UNAUTHORIZED` (401), validation (400), `INSUFFICIENT_BALANCE`
+(402), `RATE_LIMITED` (429), provider failure (502).
 
 ## Configuration
 
@@ -54,28 +53,12 @@ All configuration comes from environment variables, validated at boot
 [`.env.example`](./.env.example). Optional integrations (S3, Sentry, PostHog,
 LLM key, Redis) may be left blank; the service boots in degraded/stub mode.
 
-## AI cost control
+## Wallet and accounts
 
-- Every AI route requires a bearer token and is metered by
-  `UsageService.runWithQuota`: Free has daily counts, Pro is bounded by a daily
-  USD spend cap (`USAGE_PRO_DAILY_SPEND_CAP_USD`, default 20).
-- Every provider call writes one `ai_requests` row (metadata only: type,
-  source, model, tokens, latency, status, estimated `cost_micro_usd`) and adds
-  its cost to `spend_counters`. Costs are estimated from `LLM_PRICE_*` /
-  `LLM_MODEL_PRICES`; keep them in line with the provider's prices.
-- `npm run spend:report -- --days 7` prints spend per day and surface and the
-  top users by spend (`spend:report:prod` from a built image).
-
-Not yet counted: embeddings and memory extraction calls (bounded separately by
-`MEMORY_EXTRACTION_DAILY_BUDGET`).
-
-## Credits, legal pages, account deletion
-
-- Prepaid AI credits ("gói lượt") by VietQR bank transfer through payOS, spent once the free daily quota is
-  used: [`docs/credits-api.md`](./docs/credits-api.md). Without `PAYOS_*` keys a stub provider is used locally and
-  buying is disabled in production.
-- `GET /legal/privacy` and `GET /legal/delete-account` (linked from the Google Play listing), `POST
-  /me/delete-account`, `POST /v1/ai/reports`: [`docs/memory-privacy.md`](./docs/memory-privacy.md) §1.4.
+- `UsageService.meter` reserves a wallet hold before provider work, charges measured usage on success, and releases the hold on failure. See [Billing API](./docs/billing-api.md).
+- The [portal](../web/README.md) handles sign-in, extension connection, and PayOS wallet top-ups.
+- `npm run billing:daily-report` reports customer charges and provider cost separately.
+- `GET /legal/privacy`, `GET /legal/delete-account`, `POST /me/delete-account`, and `POST /v1/ai/reports` remain available for Android.
 
 ## Database & migrations
 
@@ -99,8 +82,7 @@ npm run migration:generate -- src/database/migrations/<Name>
 | `npm test`                    | Unit tests                                            |
 | `npm run test:e2e`            | End-to-end tests (most need a migrated database)      |
 | `npm run migration:run`       | Apply DB migrations                                   |
-| `npm run spend:report`        | AI spend per day / surface, top spenders              |
-| `npm run credits:grant`       | Grant prepaid credits to a user (`--email --credits`) |
+| `npm run billing:daily-report` | Report wallet charges and provider costs             |
 | `npm run purge:legacy-optout` | One-off opt-out erasure backfill (`docs/memory-privacy.md` §1.1) |
 | `npm run training:export`     | Fine-tuning dataset export (`docs/model-training.md`) |
 | `npm run training:finetune`   | Start/check an OpenAI fine-tuning job                 |

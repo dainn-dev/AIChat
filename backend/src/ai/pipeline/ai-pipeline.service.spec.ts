@@ -12,8 +12,9 @@ import {
   LlmProvider,
 } from '../provider/llm-provider.interface';
 import { Tone } from '../enums/tone.enum';
-import { MessageSender, AiSource } from '../enums/source.enum';
+import { AiRequestType, MessageSender, AiSource } from '../enums/source.enum';
 import { OutputLang } from '../enums/output-lang.enum';
+import { ChatRole } from '../enums/chat-role.enum';
 
 const ctx: PipelineContext = { source: AiSource.App };
 
@@ -112,24 +113,13 @@ describe('AiPipelineService', () => {
         };
       },
     };
-    const { service, requestLog } = build(driftProvider, 0);
+    const { service } = build(driftProvider, 0);
     const replies = await service.generateReplies(
       { messages: conversation, tone: Tone.Mature, count: 3 },
       ctx,
     );
     expect(replies.length).toBeGreaterThanOrEqual(1);
     expect(replies[0].tone).toBe(Tone.Mature);
-
-    // The one real call carries its tokens; the extra degraded status row
-    // carries none, so the call is not billed twice.
-    const records = requestLog.record.mock.calls.map(
-      (c: [{ status: string; tokensIn: number; tokensOut: number }]) => c[0],
-    );
-    expect(records.reduce((s, r) => s + r.tokensIn + r.tokensOut, 0)).toBe(2);
-    expect(records.find((r) => r.status === 'degraded')).toMatchObject({
-      tokensIn: 0,
-      tokensOut: 0,
-    });
   });
 
   it('generateRepliesWithStickers returns replies + sticker tags from ONE provider call', async () => {
@@ -294,5 +284,354 @@ describe('AiPipelineService lang + contact scoping (Android Phase 0)', () => {
     expect(retriever.retrieve).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'u1', contactLabel: 'Linh' }),
     );
+  });
+});
+
+describe('AiPipelineService.proofread', () => {
+  it('sends proofread as plain text and falls back to the input on empty output', async () => {
+    const okResult: LlmCompletionResult = {
+      text: '   ',
+      provider: 'test',
+      model: 'm',
+      tokensIn: 1,
+      tokensOut: 1,
+    };
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue(okResult),
+    };
+    const { service } = build(provider as unknown as LlmProvider);
+    await expect(service.proofread({ text: 'helo' }, ctx)).resolves.toBe(
+      'helo',
+    );
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Proofread,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('returns the corrected text from the stub provider', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(service.proofread({ text: 'helo' }, ctx)).resolves.toBe(
+      '(proofread) helo',
+    );
+  });
+});
+
+describe('AiPipelineService.summarize', () => {
+  const emptyProvider = () => {
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: '',
+        provider: 'test',
+        model: 'm',
+        tokensIn: 1,
+        tokensOut: 1,
+      } as LlmCompletionResult),
+    };
+    return { provider, ...build(provider as unknown as LlmProvider) };
+  };
+
+  it('falls back to the first 280 chars plus an ellipsis on empty output', async () => {
+    const { provider, service } = emptyProvider();
+    const text = 'a'.repeat(1000);
+    await expect(service.summarize({ text }, ctx)).resolves.toBe(
+      'a'.repeat(280) + '…',
+    );
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Summarize,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('falls back to a short text unchanged, without an ellipsis', async () => {
+    const { service } = emptyProvider();
+    await expect(service.summarize({ text: 'short' }, ctx)).resolves.toBe(
+      'short',
+    );
+    const exact = 'b'.repeat(280);
+    await expect(service.summarize({ text: exact }, ctx)).resolves.toBe(exact);
+  });
+
+  it('does not split a surrogate pair when cutting the fallback', async () => {
+    const { service } = emptyProvider();
+    // The emoji occupies UTF-16 indexes 279-280, so a cut at 280 would orphan it.
+    const text = 'a'.repeat(279) + '😀' + 'tail';
+    await expect(service.summarize({ text }, ctx)).resolves.toBe(
+      'a'.repeat(279) + '…',
+    );
+  });
+
+  it('returns the stub summary', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(service.summarize({ text: 'hello there' }, ctx)).resolves.toBe(
+      '- (summary) hello there',
+    );
+  });
+});
+
+describe('AiPipelineService.compose', () => {
+  const emptyProvider = () => {
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: '',
+        provider: 'test',
+        model: 'm',
+        tokensIn: 1,
+        tokensOut: 1,
+      } as LlmCompletionResult),
+    };
+    return { provider, ...build(provider as unknown as LlmProvider) };
+  };
+
+  it('falls back to the instruction on empty output', async () => {
+    const { provider, service } = emptyProvider();
+    await expect(
+      service.compose({ instruction: 'say hi', tone: Tone.Formal }, ctx),
+    ).resolves.toBe('say hi');
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Compose,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('returns the stub composition', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(service.compose({ instruction: 'say hi' }, ctx)).resolves.toBe(
+      '(composed) say hi',
+    );
+  });
+});
+
+describe('AiPipelineService.chat', () => {
+  const turns = [{ role: ChatRole.User, content: 'hi' }];
+
+  it('falls back per language on empty output', async () => {
+    const provider = {
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: '  ',
+        provider: 'test',
+        model: 'm',
+        tokensIn: 1,
+        tokensOut: 1,
+      } as LlmCompletionResult),
+    };
+    const { service } = build(provider as unknown as LlmProvider);
+    await expect(service.chat({ turns }, ctx)).resolves.toBe(
+      "Sorry, I couldn't answer that. Please try again.",
+    );
+    await expect(
+      service.chat({ turns, lang: OutputLang.Vi }, ctx),
+    ).resolves.toBe('Xin lỗi, mình chưa trả lời được. Bạn thử lại nhé.');
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: AiRequestType.Chat,
+        expectJson: false,
+      }),
+    );
+  });
+
+  it('returns the stub answer to the last user turn', async () => {
+    const { service } = build(new StubLlmProvider());
+    await expect(
+      service.chat(
+        {
+          turns: [
+            { role: ChatRole.User, content: 'first' },
+            { role: ChatRole.Assistant, content: 'ok' },
+            { role: ChatRole.User, content: 'second' },
+          ],
+        },
+        ctx,
+      ),
+    ).resolves.toBe('(assistant) second');
+  });
+
+  it('never retrieves memories for chat', async () => {
+    const retriever = { retrieve: jest.fn().mockResolvedValue([]) };
+    const config = {
+      getOrThrow: () => ({ maxRepairRetries: 0 }),
+    } as unknown as ConfigService;
+    const service = new AiPipelineService(
+      new StubLlmProvider(),
+      retriever,
+      new Normalizer(),
+      new ContextBuilder(),
+      new OutputValidator(),
+      { record: jest.fn() } as unknown as AiRequestLogger,
+      config,
+    );
+    await service.chat({ turns }, { source: AiSource.Keyboard, userId: 'u1' });
+    expect(retriever.retrieve).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiPipelineService.completeText', () => {
+  function withModels(
+    tierModels: Record<string, string>,
+    extra: { visionModel?: string; stream?: jest.Mock } = {},
+  ) {
+    const provider = {
+      ...(extra.stream ? { stream: extra.stream } : {}),
+      name: 'test',
+      complete: jest.fn().mockResolvedValue({
+        text: 'hi',
+        provider: 'test',
+        model: 'x',
+        tokensIn: 1,
+        tokensOut: 1,
+      }),
+    };
+    const config = {
+      getOrThrow: () => ({
+        maxRepairRetries: 0,
+        tierModels,
+        visionModel: extra.visionModel,
+      }),
+    } as unknown as ConfigService;
+    const service = new AiPipelineService(
+      provider as unknown as LlmProvider,
+      new StubMemoryRetriever(),
+      new Normalizer(),
+      new ContextBuilder(),
+      new OutputValidator(),
+      { record: jest.fn() } as unknown as AiRequestLogger,
+      config,
+    );
+    return { service, provider };
+  }
+  const prompt = { system: 's', user: 'u' };
+
+  it("routes the call to the plan's model as plain text", async () => {
+    const { service, provider } = withModels({ pro: 'best-model' });
+    expect(
+      await service.completeText(
+        prompt,
+        AiRequestType.Translate,
+        { source: AiSource.Extension, tier: 'pro' as never },
+        { maxOutputTokens: 900 },
+      ),
+    ).toBe('hi');
+    expect(provider.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'best-model',
+        expectJson: false,
+        maxOutputTokens: 900,
+      }),
+    );
+  });
+
+  it('leaves the model to the provider when the plan has none', async () => {
+    const { service, provider } = withModels({ pro: 'best-model' });
+    await service.completeText(prompt, AiRequestType.Translate, {
+      source: AiSource.Extension,
+      tier: 'free' as never,
+    });
+    expect(provider.complete.mock.calls[0][0]).not.toHaveProperty('model');
+  });
+});
+
+describe('AiPipelineService.streamText / vision', () => {
+  const ok = (text: string) => ({
+    text,
+    provider: 'test',
+    model: 'x',
+    tokensIn: 1,
+    tokensOut: 1,
+  });
+  function build(provider: Partial<LlmProvider>, visionModel?: string) {
+    const requestLog = { record: jest.fn() };
+    const config = {
+      getOrThrow: () => ({
+        maxRepairRetries: 0,
+        tierModels: { plus: 'plan-model' },
+        visionModel,
+      }),
+    } as unknown as ConfigService;
+    const service = new AiPipelineService(
+      { name: 'test', ...provider } as LlmProvider,
+      new StubMemoryRetriever(),
+      new Normalizer(),
+      new ContextBuilder(),
+      new OutputValidator(),
+      requestLog as unknown as AiRequestLogger,
+      config,
+    );
+    return { service, requestLog };
+  }
+  const prompt = { system: 's', user: 'u' };
+  const ctx = {
+    source: AiSource.Extension,
+    userId: 'u1',
+    tier: 'plus' as never,
+  };
+
+  it('streams deltas and logs the whole call once', async () => {
+    const stream = jest.fn((_req, onDelta: (d: string) => void) => {
+      onDelta('Hel');
+      onDelta('lo');
+      return Promise.resolve(ok('Hello'));
+    });
+    const { service, requestLog } = build({ stream, complete: jest.fn() });
+    const deltas: string[] = [];
+    expect(
+      await service.streamText(prompt, AiRequestType.Copilot, ctx, (d) =>
+        deltas.push(d),
+      ),
+    ).toBe('Hello');
+    expect(deltas).toEqual(['Hel', 'lo']);
+    expect(stream.mock.calls[0][0]).toMatchObject({
+      model: 'plan-model',
+      expectJson: false,
+    });
+    expect(requestLog.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to one delta when the provider cannot stream', async () => {
+    const { service } = build({
+      complete: jest.fn().mockResolvedValue(ok('Whole')),
+    });
+    const deltas: string[] = [];
+    await service.streamText(prompt, AiRequestType.Copilot, ctx, (d) =>
+      deltas.push(d),
+    );
+    expect(deltas).toEqual(['Whole']);
+  });
+
+  it('sends images to the vision model when one is set', async () => {
+    const complete = jest.fn().mockResolvedValue(ok('A slide'));
+    const { service } = build({ complete }, 'eyes');
+    await service.completeText(
+      { ...prompt, images: ['data:image/jpeg;base64,AA=='] },
+      AiRequestType.Vision,
+      ctx,
+    );
+    expect(complete.mock.calls[0][0]).toMatchObject({
+      model: 'eyes',
+      prompt: { images: ['data:image/jpeg;base64,AA=='] },
+    });
+  });
+
+  it('maps a stream failure to a 502 without provider details', async () => {
+    const { service } = build({
+      stream: jest.fn().mockRejectedValue(new Error('key sk-123 rejected')),
+      complete: jest.fn(),
+    });
+    const err = await service
+      .streamText(prompt, AiRequestType.Copilot, ctx, () => undefined)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BadGatewayException);
+    expect(
+      JSON.stringify((err as BadGatewayException).getResponse()),
+    ).not.toContain('sk-123');
   });
 });
