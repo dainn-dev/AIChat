@@ -4,6 +4,7 @@ import com.aichat.keyboard.core.network.model.AiContentReportRequest
 import com.aichat.keyboard.core.network.model.AuthTokensResponse
 import com.aichat.keyboard.core.network.model.ConversationListResponse
 import com.aichat.keyboard.core.network.model.DeleteAccountRequest
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
 import com.aichat.keyboard.core.network.model.KeyboardCorrectRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyResponse
@@ -11,6 +12,7 @@ import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
 import com.aichat.keyboard.core.network.model.KeyboardSummarizeRequest
 import com.aichat.keyboard.core.network.model.KeyboardSummaryResponse
 import com.aichat.keyboard.core.network.model.KeyboardTextResponse
+import com.aichat.keyboard.core.network.model.KeyboardTextSummarizeRequest
 import com.aichat.keyboard.core.network.model.KeyboardTranslateRequest
 import com.aichat.keyboard.core.network.model.KeyboardWriteRequest
 import com.aichat.keyboard.core.network.model.LoginRequest
@@ -91,6 +93,12 @@ internal interface AiChatApi {
 
     @POST("v1/keyboard/summarize")
     suspend fun summarize(@Body body: KeyboardSummarizeRequest): KeyboardSummaryResponse
+
+    @POST("v1/keyboard/summarize")
+    suspend fun summarizeText(@Body body: KeyboardTextSummarizeRequest): KeyboardTextResponse
+
+    @POST("v1/keyboard/chat")
+    suspend fun chat(@Body body: KeyboardChatRequest): KeyboardTextResponse
 
     @POST("v1/keyboard/rewrite")
     suspend fun rewrite(@Body body: KeyboardRewriteRequest): KeyboardTextResponse
