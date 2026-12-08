@@ -7,7 +7,7 @@ Copy these answers into the Developer Dashboard. Review wording before submittin
 **Name:** Chippi Assistant
 
 **Short description (≤132 chars):**
-Translate chat messages, suggest replies, and get live subtitles and a copilot for meetings. Works with Google Chat, WhatsApp Web, Meet, Teams.
+Translate chats, draft replies, and get live subtitles and a meeting copilot in Google Chat, WhatsApp Web, Meet and Teams.
 
 **Category:** Productivity
 
