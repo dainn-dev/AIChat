@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../adapters/types';
+import { chatSite } from './chat-sites';
 import { AppError } from './errors';
 import { LANG_NAMES, type DraftAction, type Lang, type Tone } from './prompts';
 
@@ -73,12 +74,6 @@ export interface SettingsStore {
   update(patch: Partial<Settings>): Promise<void>;
 }
 
-const CHAT_PAGES = [
-  /^https:\/\/web\.whatsapp\.com\//,
-  /^https:\/\/chat\.google\.com\//,
-  /^https:\/\/mail\.google\.com\/chat\//,
-];
-
 export function isChatSender(
   sender: { id?: string; url?: string; tab?: unknown },
   extensionId: string,
@@ -86,7 +81,7 @@ export function isChatSender(
   return (
     sender.id === extensionId &&
     sender.tab !== undefined &&
-    CHAT_PAGES.some((page) => page.test(sender.url ?? ''))
+    chatSite(sender.url ?? '') !== undefined
   );
 }
 

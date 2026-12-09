@@ -95,7 +95,11 @@ export function SuggestButton({ adapter, composer, drag }: {
     } catch (err) {
       if (id !== runId.current) return;
       if (err instanceof AskError && err.code === 'CONSENT_REQUIRED') {
-        setRetry(() => () => void run(request));
+        setRetry(() => () => {
+          if (!adapter.manualOnly) return void run(request);
+          setRetry(null);
+          setNote('Consent saved. Click the action again to continue.');
+        });
       } else setError(messageOf(err));
     } finally {
       if (id === runId.current) setBusy(false);
@@ -140,7 +144,7 @@ export function SuggestButton({ adapter, composer, drag }: {
     setDraft(current);
     setOpen(true);
     setTab(current ? 'rewrite' : 'reply');
-    if (!current) reply();
+    if (!current && !adapter.manualOnly) reply();
   }
 
   async function toggleAuto(on: boolean) {
@@ -223,7 +227,7 @@ export function SuggestButton({ adapter, composer, drag }: {
                     <TranslateIcon />
                   </IconButton>
                 </div>
-                <label class="switch" title="Translate the input automatically when you pause typing">
+                {!adapter.manualOnly && <label class="switch" title="Translate the input automatically when you pause typing">
                   <input
                     type="checkbox" role="switch" checked={auto}
                     onChange={(e) => {
@@ -233,7 +237,7 @@ export function SuggestButton({ adapter, composer, drag }: {
                     }}
                   />
                   <span>Auto-translate as I type</span>
-                </label>
+                </label>}
               </>
             ) : !draft ? (
               <p class="muted">Type something in the input first.</p>
@@ -264,7 +268,7 @@ export function SuggestButton({ adapter, composer, drag }: {
                 <p>{t}</p>
                 <div class="actions">
                   <IconButton label="Copy" onClick={onUserClick(() => void copy(t, 'Copied.'))}><CopyIcon /></IconButton>
-                  <IconButton class="ib insert" label="Insert into the input" onClick={onUserClick(() => void insert(t))}><InsertIcon /></IconButton>
+                  {!adapter.manualOnly && <IconButton class="ib insert" label="Insert into the input" onClick={onUserClick(() => void insert(t))}><InsertIcon /></IconButton>}
                 </div>
               </div>
             ))}

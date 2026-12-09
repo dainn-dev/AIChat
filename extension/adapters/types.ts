@@ -14,4 +14,17 @@ export interface SiteAdapter {
   composers(): HTMLElement[];
   /** Identifies the open chat, so results never land in another one. */
   chatKey(): string;
+  /**
+   * Messages belonging to this composer's chat/channel/thread, when its
+   * scrollback is not an ancestor of the composer. `[]` when ownership
+   * cannot be confirmed: callers must not fall back to `messageElements`
+   * on the whole document in that case.
+   */
+  conversationElements?(composer: HTMLElement): HTMLElement[];
+  /**
+   * True when this integration was checked against public markup only, not
+   * a signed-in session: callers restrict it to explicit per-click actions
+   * and must not run unattended flows (e.g. auto-translate) against it.
+   */
+  manualOnly?: boolean;
 }

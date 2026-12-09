@@ -21,6 +21,7 @@ const DONE_MS = 2500;
  * once the user stops typing. Off unless enabled there. Returns a stop function.
  */
 export function startAutoTranslate(adapter: SiteAdapter, onState: (s: AutoState) => void): () => void {
+  if (adapter.manualOnly) return () => undefined;
   const last = new WeakMap<HTMLElement, LastTranslation>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let hide: ReturnType<typeof setTimeout> | undefined;

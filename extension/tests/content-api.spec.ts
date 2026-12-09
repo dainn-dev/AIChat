@@ -69,10 +69,31 @@ it.each([
   ['https://chat.google.com/u/0/app', true],
   ['https://mail.google.com/chat/u/0/', true],
   ['https://web.whatsapp.com/', true],
+  ['https://teams.microsoft.com/v2/', true],
+  ['https://teams.live.com/v2/', true],
+  ['https://app.slack.com/client/T1/C1', true],
+  ['https://www.messenger.com/t/1', true],
+  ['https://www.facebook.com/messages/t/1', true],
+  ['https://chat.zalo.me/', true],
+  ['https://web.telegram.org/a/', true],
+  ['https://web.telegram.org/k/', true],
+  ['https://discord.com/channels/1/2', true],
   ['https://mail.google.com/mail/u/0/', false],
   ['https://chat.google.com.evil.test/', false],
+  ['https://www.facebook.com/', false], // messages, not the whole site
+  ['https://discord.com/', false], // a channel must be selected
+  ['https://app.slack.com/', false], // the workspace client only
+  ['http://web.whatsapp.com/', false], // scheme downgrade
+  ['https://web.whatsapp.com:8443/', false], // non-default port
+  ['https://attacker.com/?u=https://web.whatsapp.com/', false],
 ])('isChatSender(%s) = %s', (url, expected) => {
   expect(isChatSender({ id: 'ext', url, tab: {} }, 'ext')).toBe(expected);
+});
+
+it('isChatSender rejects a matching URL without a sender id or tab', () => {
+  const url = 'https://web.whatsapp.com/';
+  expect(isChatSender({ id: 'other', url, tab: {} }, 'ext')).toBe(false);
+  expect(isChatSender({ id: 'ext', url }, 'ext')).toBe(false);
 });
 
 it('auto-translate needs consent to turn on, not to turn off', async () => {

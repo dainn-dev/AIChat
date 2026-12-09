@@ -59,6 +59,35 @@ it.each(['input', 'compositionend'])('only trusted %s events schedule a translat
   }
 });
 
+it('does not read settings or request translations on manual-only sites', async () => {
+  vi.useFakeTimers();
+  const composer = document.createElement('div');
+  composer.textContent = 'xin chào';
+  document.body.append(composer);
+  const stop = startAutoTranslate({
+    manualOnly: true,
+    composers: () => [composer],
+    chatKey: () => 'chat',
+    messageElements: () => [],
+    textOf: () => '',
+    senderOf: () => null,
+    mount: () => {},
+  }, vi.fn());
+  try {
+    const event = new InputEvent('input', { bubbles: true });
+    Object.defineProperty(event, 'isTrusted', { value: true });
+    composer.dispatchEvent(event);
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(getSettings).not.toHaveBeenCalled();
+    expect(askAi).not.toHaveBeenCalled();
+  } finally {
+    stop();
+    composer.remove();
+    vi.clearAllMocks();
+    vi.useRealTimers();
+  }
+});
+
 it.each([
   ['xin chào', undefined, true],
   ['  ', undefined, false],
