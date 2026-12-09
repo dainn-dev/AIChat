@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings__theme__title">Giao diện</string>
+    <string name="pref__theme__mode__label">Chế độ giao diện</string>
+    <string name="pref__theme__sunrise_time__label">Giờ mặt trời mọc</string>
+    <string name="pref__theme__sunset_time__label">Giờ mặt trời lặn</string>
+    <string name="pref__theme__day">Giao diện ban ngày</string>
+    <string name="pref__theme__night">Giao diện ban đêm</string>
+    <string name="pref__theme__theme_accent_color__label">
+        Màu nhấn (giao diện Material You)
+    </string>
+    <string name="settings__theme_manager__title_manage">Quản lý giao diện đã cài</string>
+    <string name="pref__theme__source_assets">Tài nguyên của ứng dụng FlorisBoard</string>
+    <string name="pref__theme__source_internal">Bộ nhớ trong</string>
+    <string name="pref__theme__source_external">Nhà cung cấp bên ngoài</string>
+
+    <string name="settings__theme_manager__title_day">Chọn giao diện ban ngày</string>
+    <string name="settings__theme_manager__title_night">Chọn giao diện ban đêm</string>
+
+    <string name="settings__theme_editor__fine_tune__title">Tinh chỉnh trình chỉnh sửa</string>
+    <string name="settings__theme_editor__fine_tune__level">Mức chỉnh sửa</string>
+    <string name="settings__theme_editor__fine_tune__color_representation">Cách thể hiện màu</string>
+    <string name="settings__theme_editor__fine_tune__display_kbd_after_dialogs">Hiện bàn phím sau khi đóng hộp thoại</string>
+    <string name="settings__theme_editor__add_rule">Thêm quy tắc</string>
+    <string name="settings__theme_editor__edit_rule">Sửa quy tắc</string>
+    <string name="settings__theme_editor__no_rules_defined">Tệp kiểu này chưa có quy tắc nào. Hãy thêm một quy tắc để bắt đầu tuỳ chỉnh tệp kiểu này.</string>
+    <string name="settings__theme_editor__rule_already_exists">Quy tắc này đã được định nghĩa trong tệp kiểu.</string>
+    <string name="settings__theme_editor__rule_name">Thành phần / Chú thích</string>
+    <string name="settings__theme_editor__rule_codes">Mã phím mục tiêu</string>
+    <string name="settings__theme_editor__rule_groups">Nhóm</string>
+    <string name="settings__theme_editor__rule_modes">Chế độ mục tiêu (lớp)</string>
+    <string name="settings__theme_editor__rule_shift_states">Trạng thái Shift mục tiêu</string>
+    <string name="settings__theme_editor__rule_selectors">Bộ chọn</string>
+    <string name="settings__theme_editor__add_code">Thêm mã phím</string>
+    <string name="settings__theme_editor__edit_code">Sửa mã phím</string>
+    <string name="settings__theme_editor__no_codes_defined">Áp dụng quy tắc cho mọi thành phần mục tiêu.</string>
+    <string name="settings__theme_editor__no_enum_value_to_add_anymore">Đã thêm tất cả giá trị có thể.</string>
+    <string name="settings__theme_editor__code_already_exists">Mã phím này đã được định nghĩa.</string>
+    <string name="settings__theme_editor__code_invalid">Mã phím này không hợp lệ. Hãy đảm bảo mã phím nằm trong khoảng {c_min} đến {c_max} cho ký tự, hoặc {i_min} đến {i_max} cho các phím đặc biệt nội bộ.</string>
+    <string name="settings__theme_editor__code_help_text">Bạn có thể dùng các liên kết sau để tìm mã phím tương ứng:</string>
+    <string name="settings__theme_editor__code_placeholder">Mã</string>
+    <string name="settings__theme_editor__code_recording_help_text">Để tìm mã của một phím, hãy dùng nút bên cạnh ô nhập mã. Sau khi bật, lần nhấn phím tiếp theo sẽ được ghi lại và mã sẽ được điền vào ô nhập.</string>
+    <string name="settings__theme_editor__code_recording_started">Đã bắt đầu ghi mã phím</string>
+    <string name="settings__theme_editor__code_recording_stopped">Đã dừng ghi mã phím</string>
+    <string name="settings__theme_editor__code_recording_requires_default_ime_floris">{app_name} cần được đặt làm bàn phím mặc định để ghi mã phím</string>
+    <string name="settings__theme_editor__code_recording_placeholder">Đang ghi…</string>
+    <string name="settings__theme_editor__add_property">Thêm thuộc tính</string>
+    <string name="settings__theme_editor__edit_property">Sửa thuộc tính</string>
+    <string name="settings__theme_editor__property_already_exists">Đã có một thuộc tính với tên này trong quy tắc hiện tại.</string>
+    <string name="settings__theme_editor__property_name">Tên thuộc tính</string>
+    <string name="settings__theme_editor__property_value">Giá trị thuộc tính</string>
+    <string name="settings__theme_editor__property_value_shape_apply_for_all_corners">Áp dụng cho mọi góc</string>
+    <string name="settings__theme_editor__property_value_color_dialog_title">Sửa chuỗi màu</string>
+    <string name="settings__theme_editor__file_selector_dialog_title">Chọn tệp</string>
+    <string name="settings__theme_editor__file_selector_no_files_text">Chưa có tệp nào được thêm vào tiện ích mở rộng này. Hãy chọn \"{action_title}\" ở màn hình trước để nhập tệp.</string>
+    <string name="settings__theme_editor__component_meta_is_night_theme">Là giao diện ban đêm</string>
+    <string name="settings__theme_editor__component_meta_is_borderless">Không viền</string>
+    <string name="settings__theme_editor__component_meta_stylesheet_path">Đường dẫn tệp kiểu</string>
+    <string name="settings__theme_editor__component_meta_material_you__title">Material You</string>
+    <string name="settings__theme_editor__stylesheet_error_title">Lỗi tệp kiểu</string>
+    <string name="settings__theme_editor__stylesheet_error_description">{app_name} có thể thử tải tệp kiểu một cách linh hoạt và thêm các lược đồ, quy tắc còn thiếu, hoặc loại bỏ các quy tắc, thuộc tính hay giá trị không hợp lệ. Bạn có muốn {app_name} áp dụng các thay đổi này không?</string>
+    <string name="settings__theme_editor__component_meta_material_you__palette_style">Kiểu bảng màu</string>
+    <string name="settings__theme_editor__component_meta_material_you__color_contrast">Độ tương phản màu</string>
+    <string name="settings__theme_editor__component_meta_material_you__spec_version">Phiên bản thông số</string>
+
+    <string name="snygg__rule_annotation__defines">Biến</string>
+    <string name="snygg__rule_annotation__defines_description">Định nghĩa biến trong quy tắc này để dùng lại các màu hoặc kích thước chung trong tệp kiểu của bạn.</string>
+    <string name="snygg__rule_annotation__font">Phông chữ</string>
+    <string name="snygg__rule_annotation__font_name">Tên phông chữ</string>
+
+    <string name="snygg__rule_element__root">Gốc</string>
+    <string name="snygg__rule_element__window">Cửa sổ</string>
+
+    <string name="snygg__rule_element__key">Phím</string>
+    <string name="snygg__rule_element__key_hint">Gợi ý phím</string>
+    <string name="snygg__rule_element__key_popup_box">Hộp bật lên của phím</string>
+    <string name="snygg__rule_element__key_popup_element">Thành phần trong hộp bật lên của phím</string>
+    <string name="snygg__rule_element__key_popup_extended_indicator">Dấu hiệu phím có thêm lựa chọn</string>
+
+    <string name="snygg__rule_element__clipboard_header">Tiêu đề bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_header_button">Nút tiêu đề bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_header_text">Chữ tiêu đề bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_subheader">Tiêu đề phụ bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_content">Nội dung bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_filter_row">Hàng bộ lọc bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_filter_chip">Thẻ bộ lọc bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_filter_chip_icon">Biểu tượng thẻ bộ lọc bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_filter_chip_text">Chữ thẻ bộ lọc bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_grid">Lưới bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item">Mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item_description">Mô tả mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item_popup">Hộp bật lên của mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item_timestamp">Thời gian của mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item_actions">Các hành động của mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item_action">Hành động của mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item_action_icon">Biểu tượng hành động của mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_item_action_text">Chữ hành động của mục bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_clear_all_dialog">Hộp thoại xoá toàn bộ bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_clear_all_dialog_message">Thông báo hộp thoại xoá toàn bộ bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_clear_all_dialog_buttons">Các nút hộp thoại xoá toàn bộ bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_clear_all_dialog_button">Nút hộp thoại xoá toàn bộ bộ nhớ tạm</string>
+    <string name="snygg__rule_element__clipboard_history_disabled_title">Tiêu đề lịch sử bộ nhớ tạm bị tắt</string>
+    <string name="snygg__rule_element__clipboard_history_disabled_message">Thông báo lịch sử bộ nhớ tạm bị tắt</string>
+    <string name="snygg__rule_element__clipboard_history_disabled_button">Nút lịch sử bộ nhớ tạm bị tắt</string>
+    <string name="snygg__rule_element__clipboard_history_locked_title">Tiêu đề lịch sử bộ nhớ tạm bị khoá</string>
+    <string name="snygg__rule_element__clipboard_history_locked_message">Thông báo lịch sử bộ nhớ tạm bị khoá</string>
+
+    <string name="snygg__rule_element__extracted_landscape_input_layout">Bố cục nhập liệu ngang màn hình</string>
+    <string name="snygg__rule_element__extracted_landscape_input_field">Ô nhập liệu ngang màn hình</string>
+    <string name="snygg__rule_element__extracted_landscape_input_action">Hành động nhập liệu ngang màn hình</string>
+
+    <string name="snygg__rule_element__glide_trail">Vết lướt</string>
+
+    <string name="snygg__rule_element__incognito_mode_indicator">Chỉ báo chế độ ẩn danh</string>
+
+    <string name="snygg__rule_element__inline_autofill_chip">Thẻ tự điền nội tuyến</string>
+
+    <string name="snygg__rule_element__media">Bảng đa phương tiện</string>
+
+    <string name="snygg__rule_element__media_emoji_subheader">Tiêu đề phụ mục biểu tượng cảm xúc</string>
+    <string name="snygg__rule_element__media_emoji_key">Phím biểu tượng cảm xúc</string>
+    <string name="snygg__rule_element__media_emoji_key_popup_box">Hộp bật lên của phím biểu tượng cảm xúc</string>
+    <string name="snygg__rule_element__media_emoji_key_popup_element">Thành phần trong hộp bật lên của phím biểu tượng cảm xúc</string>
+    <string name="snygg__rule_element__media_emoji_key_popup_extended_indicator">Dấu hiệu phím biểu tượng cảm xúc có thêm lựa chọn</string>
+    <string name="snygg__rule_element__media_emoji_tab">Thẻ biểu tượng cảm xúc</string>
+
+    <string name="snygg__rule_element__media_bottom_row">Hàng dưới cùng của bảng đa phương tiện</string>
+    <string name="snygg__rule_element__media_bottom_row_button">Nút ở hàng dưới cùng của bảng đa phương tiện</string>
+
+    <string name="snygg__rule_element__one_handed_panel">Bảng điều khiển một tay</string>
+    <string name="snygg__rule_element__one_handed_panel_button">Nút bảng điều khiển một tay</string>
+
+    <string name="snygg__rule_element__smartbar">Thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_shared_actions_row">Hàng hành động chung của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_shared_actions_toggle">Nút chuyển hành động chung của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_extended_actions_row">Hàng hành động mở rộng của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_extended_actions_toggle">Nút chuyển hành động mở rộng của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_action_key">Phím hành động của thanh công cụ</string>
+
+    <string name="snygg__rule_element__smartbar_action_tile">Ô hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_action_tile_icon">Biểu tượng ô hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_action_tile_text">Chữ ô hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_actions_overflow">Bảng thao tác bổ sung của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_actions_overflow_customize_button">Nút tuỳ chỉnh bảng thao tác bổ sung của thanh công cụ</string>
+
+    <string name="snygg__rule_element__smartbar_actions_editor">Trình chỉnh sửa hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_actions_editor_header">Tiêu đề trình chỉnh sửa hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_actions_editor_header_button">Nút tiêu đề trình chỉnh sửa hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_actions_editor_subheader">Tiêu đề phụ trình chỉnh sửa hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_actions_editor_tile_grid">Lưới ô trình chỉnh sửa hành động của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_actions_editor_tile">Ô trình chỉnh sửa hành động của thanh công cụ</string>
+
+    <string name="snygg__rule_element__smartbar_candidates_row">Hàng gợi ý từ của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_candidate_word">Từ gợi ý của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_candidate_word_text">Chữ từ gợi ý của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_candidate_word_secondary_text">Chữ phụ của từ gợi ý thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_candidate_clip">Gợi ý bộ nhớ tạm của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_candidate_clip_icon">Biểu tượng gợi ý bộ nhớ tạm của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_candidate_clip_text">Chữ gợi ý bộ nhớ tạm của thanh công cụ</string>
+    <string name="snygg__rule_element__smartbar_candidate_spacer">Khoảng cách giữa các gợi ý của thanh công cụ</string>
+
+    <string name="snygg__rule_element__subtype_panel">Bảng kiểu bàn phím</string>
+    <string name="snygg__rule_element__subtype_panel_header">Tiêu đề bảng kiểu bàn phím</string>
+    <string name="snygg__rule_element__subtype_panel_list">Danh sách bảng kiểu bàn phím</string>
+    <string name="snygg__rule_element__subtype_panel_list_item">Mục trong danh sách bảng kiểu bàn phím</string>
+    <string name="snygg__rule_element__subtype_panel_list_item_icon_leading">Biểu tượng đầu mục trong danh sách bảng kiểu bàn phím</string>
+    <string name="snygg__rule_element__subtype_panel_list_item_text">Chữ mục trong danh sách bảng kiểu bàn phím</string>
+
+    <string name="snygg__rule_selector__pressed">Đang nhấn</string>
+    <string name="snygg__rule_selector__focus">Đang được chọn</string>
+    <string name="snygg__rule_selector__hover">Di chuột qua</string>
+    <string name="snygg__rule_selector__disabled">Đã tắt</string>
+
+    <string name="snygg__property_name__background">Nền</string>
+    <string name="snygg__property_name__foreground">Lớp trên</string>
+    <string name="snygg__property_name__background_image">Ảnh nền</string>
+    <string name="snygg__property_name__content_scale">Tỉ lệ nội dung</string>
+    <string name="snygg__property_name__border_color">Màu viền</string>
+    <string name="snygg__property_name__border_style">Kiểu viền</string>
+    <string name="snygg__property_name__border_width">Độ rộng viền</string>
+    <string name="snygg__property_name__font_family">Họ phông chữ</string>
+    <string name="snygg__property_name__font_size">Cỡ chữ</string>
+    <string name="snygg__property_name__font_style">Kiểu chữ</string>
+    <string name="snygg__property_name__font_weight">Độ đậm chữ</string>
+    <string name="snygg__property_name__letter_spacing">Khoảng cách chữ</string>
+    <string name="snygg__property_name__line_height">Chiều cao dòng</string>
+    <string name="snygg__property_name__margin">Lề ngoài</string>
+    <string name="snygg__property_name__padding">Lề trong</string>
+    <string name="snygg__property_name__shadow_color">Màu đổ bóng</string>
+    <string name="snygg__property_name__shadow_elevation">Độ nổi đổ bóng</string>
+    <string name="snygg__property_name__shape">Hình dạng</string>
+    <string name="snygg__property_name__clip">Cắt theo hình dạng</string>
+    <string name="snygg__property_name__src">Nguồn</string>
+    <string name="snygg__property_name__text_align">Căn chữ</string>
+    <string name="snygg__property_name__text_decoration_line">Đường trang trí chữ</string>
+    <string name="snygg__property_name__text_max_lines">Số dòng chữ tối đa</string>
+    <string name="snygg__property_name__text_overflow">Cách xử lý chữ tràn</string>
+    <string name="snygg__property_name__var_primary">Màu chính</string>
+    <string name="snygg__property_name__var_primary_variant">Màu chính (biến thể)</string>
+    <string name="snygg__property_name__var_secondary">Màu phụ</string>
+    <string name="snygg__property_name__var_secondary_variant">Màu phụ (biến thể)</string>
+    <string name="snygg__property_name__var_background">Màu nền chung</string>
+    <string name="snygg__property_name__var_surface">Màu bề mặt chung</string>
+    <string name="snygg__property_name__var_surface_variant">Màu bề mặt chung (biến thể)</string>
+    <string name="snygg__property_name__var_on_primary">Lớp trên của màu chính</string>
+    <string name="snygg__property_name__var_on_secondary">Lớp trên của màu phụ</string>
+    <string name="snygg__property_name__var_on_background">Lớp trên của màu nền</string>
+    <string name="snygg__property_name__var_on_surface">Lớp trên của bề mặt</string>
+    <string name="snygg__property_name__var_on_surface_variant">Lớp trên của bề mặt (biến thể)</string>
+    <string name="snygg__property_name__var_shape">Hình dạng chung</string>
+    <string name="snygg__property_name__var_shape_variant">Hình dạng chung (biến thể)</string>
+
+    <string name="snygg__property_value__explicit_inherit">Kế thừa</string>
+    <string name="snygg__property_value__defined_var">Tham chiếu biến</string>
+    <string name="snygg__property_value__yes">Có</string>
+    <string name="snygg__property_value__no">Không</string>
+    <string name="snygg__property_value__solid_color">Màu đặc</string>
+    <string name="snygg__property_value__material_you_light_color">Màu Material You (Sáng)</string>
+    <string name="snygg__property_value__material_you_dark_color">Màu Material You (Tối)</string>
+    <string name="snygg__property_value__font_family_generic">Họ phông chữ (chung)</string>
+    <string name="snygg__property_value__font_family_custom">Họ phông chữ (tuỳ chỉnh)</string>
+    <string name="snygg__property_value__font_style">Kiểu chữ</string>
+    <string name="snygg__property_value__font_weight">Độ đậm chữ</string>
+    <string name="snygg__property_value__padding">Lề trong hoặc lề ngoài</string>
+    <string name="snygg__property_value__rectangle_shape">Hình chữ nhật</string>
+    <string name="snygg__property_value__circle_shape">Hình tròn</string>
+    <string name="snygg__property_value__cut_corner_shape_dp">Góc cắt vát (dp)</string>
+    <string name="snygg__property_value__cut_corner_shape_percent">Góc cắt vát (%)</string>
+    <string name="snygg__property_value__rounded_corner_shape_dp">Góc tròn (dp)</string>
+    <string name="snygg__property_value__rounded_corner_shape_percent">Góc tròn (%)</string>
+    <string name="snygg__property_value__dp_size">Kích thước (dp)</string>
+    <string name="snygg__property_value__sp_size">Kích thước (sp)</string>
+    <string name="snygg__property_value__percentage_size">Kích thước (%)</string>
+    <string name="snygg__property_value__content_scale">Tỉ lệ nội dung</string>
+    <string name="snygg__property_value__text_align">Căn chữ</string>
+    <string name="snygg__property_value__text_decoration_line">Đường trang trí chữ</string>
+    <string name="snygg__property_value__text_max_lines">Số dòng chữ tối đa</string>
+    <string name="snygg__property_value__text_overflow">Cách xử lý chữ tràn</string>
+    <string name="snygg__property_value__uri">Tham chiếu URI</string>
+</resources>
