@@ -86,20 +86,23 @@ export const SKU_DETAILS: Record<
 };
 
 /** Cost-plus price description using the same dimensions as backend settlement. */
-export function describePrice(rule: WalletPrice): string {
+export function describePrice(rule: WalletPrice, units = {
+  second: "per second", minute: "per minute", input: "1k input tokens",
+  output: "1k output tokens", image: "image", base: "base", min: "min",
+}): string {
   if (rule.unit === "second") {
-    return `${formatVnd(rule.vnd_per_second)} per second (${formatVnd(rule.vnd_per_second * 60)} per minute)`;
+    return `${formatVnd(rule.vnd_per_second)} ${units.second} (${formatVnd(rule.vnd_per_second * 60)} ${units.minute})`;
   }
   const dimensions = [
     rule.input_vnd_per_1k
-      ? `${formatVnd(rule.input_vnd_per_1k)} / 1k input tokens`
+      ? `${formatVnd(rule.input_vnd_per_1k)} / ${units.input}`
       : "",
     rule.output_vnd_per_1k
-      ? `${formatVnd(rule.output_vnd_per_1k)} / 1k output tokens`
+      ? `${formatVnd(rule.output_vnd_per_1k)} / ${units.output}`
       : "",
-    rule.vnd_per_image ? `${formatVnd(rule.vnd_per_image)} / image` : "",
+    rule.vnd_per_image ? `${formatVnd(rule.vnd_per_image)} / ${units.image}` : "",
   ].filter(Boolean);
-  return `${formatVnd(rule.base_vnd)} base${dimensions.length ? ` + ${dimensions.join(" + ")}` : ""} (min ${formatVnd(rule.min_fee_vnd)})`;
+  return `${formatVnd(rule.base_vnd)} ${units.base}${dimensions.length ? ` + ${dimensions.join(" + ")}` : ""} (${units.min} ${formatVnd(rule.min_fee_vnd)})`;
 }
 
 /** Usage history shown on the dashboard. */

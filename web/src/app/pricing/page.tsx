@@ -1,20 +1,25 @@
 import type { Metadata } from "next";
+import { getLocale } from "@/lib/i18n";
+import { marketingCopy } from "@/lib/marketing-copy";
 import { PricingTable } from "@/components/pricing-table";
 import { getWalletConfig } from "@/lib/billing";
 
-export const metadata: Metadata = { title: "Pricing" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: marketingCopy[await getLocale()].pricing };
+}
 
 export default async function PricingPage() {
-  const config = await getWalletConfig();
+  const [config, locale] = await Promise.all([getWalletConfig(), getLocale()]);
+  const copy = marketingCopy[locale];
   return (
-    <div className="mx-auto max-w-6xl px-5 py-14">
+    <div lang={locale} className="mx-auto max-w-6xl px-5 py-14">
       <div className="mx-auto mb-10 max-w-2xl text-center">
-        <h1 className="text-4xl font-semibold tracking-tight">Pay only for what you use</h1>
+        <h1 className="text-4xl font-semibold tracking-tight">{copy.pricingPageTitle}</h1>
         <p className="mt-3 text-muted">
-          Chippi uses a prepaid VND wallet instead of subscriptions. Add any supported amount with VietQR, then use every feature at a clear per-unit price.
+          {copy.pricingPageIntro}
         </p>
       </div>
-      <PricingTable config={config} />
+      <PricingTable config={config} locale={locale} />
     </div>
   );
 }
