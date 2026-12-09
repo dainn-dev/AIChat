@@ -127,6 +127,7 @@ fun OtherScreen() = FlorisScreen {
                     "sv",
                     "tr",
                     "uk",
+                    "vi",
                     "zgh",
                     "zh-CN",
                 ).map { languageTag ->

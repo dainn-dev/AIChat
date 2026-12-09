@@ -92,7 +92,7 @@
     <string name="aichat__conversations__delete_message">Cuộc trò chuyện, các tin nhắn và những ghi nhớ chỉ được tạo từ nó sẽ bị xoá vĩnh viễn khỏi máy chủ. Nếu vẫn bật ghi nhớ, tin nhắn mới từ cuộc trò chuyện này có thể được lưu lại.</string>
 
     <!-- Memories -->
-    <string name="aichat__memories__title">Memories</string>
+    <string name="aichat__memories__title">Ghi nhớ</string>
     <string name="aichat__memories__summary">Xem và xoá những gì AIChat đã ghi nhớ</string>
     <string name="aichat__memories__empty">AIChat chưa ghi nhớ điều gì.</string>
     <string name="aichat__memories__general">Chung</string>
@@ -161,7 +161,7 @@
     <string name="aichat__spelling__off">Kiểm tra chính tả đang tắt trong cài đặt Android nên từ sai chưa được gạch chân. Chạm để bật và chọn AIChat Keyboard.</string>
     <string name="aichat__spelling__pick">Chưa chọn dịch vụ kiểm tra chính tả. Chạm để chọn AIChat Keyboard.</string>
     <string name="aichat__spelling__other">Một ứng dụng khác đang kiểm tra chính tả. Chạm để chọn AIChat Keyboard.</string>
-    <string name="aichat__typing__status">Kiểm tra chính tả chạy ngay trên máy cho tiếng Anh và tiếng Việt: bật ở mục "Spelling" bên dưới. Gợi ý từ khi gõ chưa có (gợi ý emoji và tiếng Trung thì có); các mục trong "Corrections" đều hoạt động.</string>
+    <string name="aichat__typing__status">Bật kiểm tra chính tả tiếng Anh và tiếng Việt ngay trên thiết bị ở mục “Chính tả” bên dưới. Gợi ý từ khi gõ chưa có, trừ gợi ý emoji và tiếng Trung. Bạn vẫn có thể dùng các tùy chọn trong mục “Chỉnh sửa khi gõ”.</string>
     <string name="aichat__ai__suggest_replies">💬 Gợi ý trả lời</string>
     <string name="aichat__ai__rewrite_formal">Trang trọng</string>
     <string name="aichat__ai__rewrite_casual">Bình thường</string>
