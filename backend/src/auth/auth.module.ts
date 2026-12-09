@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AccessTokenModule } from './access-token.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthSession } from './entities/auth-session.entity';
@@ -29,6 +30,7 @@ import { ConversationErasureModule } from '../conversations/conversation-erasure
   imports: [
     TypeOrmModule.forFeature([User, AuthSession, AuthToken]),
     MailModule,
+    AccessTokenModule,
     // Secrets/TTLs are passed per-call from AuthConfig, so no static
     // registration options are needed here. Registered `global` so `JwtService`
     // is resolvable wherever `JwtAuthGuard` is instantiated — Nest builds the

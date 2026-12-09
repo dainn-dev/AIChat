@@ -83,6 +83,15 @@ describe('validateEnv', () => {
         validateEnv({ ...safe, RATE_LIMIT_KEY_SECRET: safe.JWT_ACCESS_SECRET }),
       ).toThrow('must differ');
     });
+
+    it('rejects disabling Postgres TLS certificate verification', () => {
+      expect(() =>
+        validateEnv({
+          ...safe,
+          DATABASE_SSL_REJECT_UNAUTHORIZED_OVERRIDE: 'true',
+        }),
+      ).toThrow('DATABASE_SSL_REJECT_UNAUTHORIZED_OVERRIDE');
+    });
   });
 
   it('rejects an excessive trusted-proxy hop count', () => {

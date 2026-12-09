@@ -295,6 +295,7 @@ class AiAssistController(
      * another action runs.
      */
     fun toggleTranslate(defaultLang: String, copiedDefaultLang: String) {
+        if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
         when (_state.value) {
             is AiAssistState.Translating -> reset()
             is AiAssistState.Loading -> Unit
@@ -303,6 +304,7 @@ class AiAssistController(
                 _state.value = AiAssistState.Translating(lastTranslateLang ?: defaultLang)
                 cancelTranslation()
                 translateJob = scope.launch {
+                    if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
                     val copied = copiedText()?.trim()?.takeIf { it.isNotEmpty() }
                     val s = translating ?: return@launch
                     if (copied == null) return@launch translateField(force = false)
@@ -360,6 +362,7 @@ class AiAssistController(
             copied = copied.copy(targetLang = lang, preview = TranslatePreview.Loading(copied.source)),
         )
         translateJob = scope.launch {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
             val result = backend.run(AiAction.Translate(lang), copied.source)
             if (translating?.copied?.targetLang != lang) return@launch
             setCopied(
@@ -423,6 +426,7 @@ class AiAssistController(
      * field) and closes it. Returns false when nothing reportable is shown.
      */
     fun reportContent(): Boolean {
+        if (!editor.isAvailable()) return false
         val report = when (val s = _state.value) {
             is AiAssistState.Suggestions -> AiContentReport(
                 AiAction.Reply(s.tone ?: Tone.FRIENDLY), s.replies.joinToString("\n"),
@@ -433,6 +437,7 @@ class AiAssistController(
             else -> null
         }?.takeIf { it.content.isNotBlank() } ?: return false
         scope.launch {
+            if (!editor.isAvailable()) return@launch
             try {
                 reportContent(report.copy(content = report.content.take(MAX_REPORT_LENGTH)))
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -484,6 +489,7 @@ class AiAssistController(
         }
         _state.value = AiAssistState.Loading(action)
         job = scope.launch {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
             _state.value = when (val result = backend.run(action, input)) {
                 is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
                 is ApiResult.Success -> if (result.value.isBlank()) {
@@ -524,6 +530,7 @@ class AiAssistController(
         lastTransform = action
         _state.value = AiAssistState.Loading(action)
         job = scope.launch {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
             val result = backend.run(action, input)
             _state.value = when (result) {
                 is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
@@ -548,7 +555,11 @@ class AiAssistController(
         val action = AiAction.Reply(tone)
         _state.value = AiAssistState.Loading(action, fromSuggestions = _state.value is AiAssistState.Suggestions)
         job = scope.launch {
-            _state.value = when (val outcome = capturer.capture()) {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            val outcome = capturer.capture()
+            // Capture can suspend; re-check eligibility before sending any conversation data.
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            _state.value = when (outcome) {
                 is ConversationCapturer.Outcome.NotFound -> noConversation(outcome.reasons.values)
                 is ConversationCapturer.Outcome.Found -> when (val result = backend.reply(outcome.conversation, tone)) {
                     is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
@@ -571,7 +582,10 @@ class AiAssistController(
         if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
         _state.value = AiAssistState.Loading(AiAction.Summarize)
         job = scope.launch {
-            _state.value = when (val outcome = capturer.capture()) {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            val outcome = capturer.capture()
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            _state.value = when (outcome) {
                 is ConversationCapturer.Outcome.NotFound -> noConversation(outcome.reasons.values)
                 is ConversationCapturer.Outcome.Found -> when (val result = backend.summarize(outcome.conversation, lang)) {
                     is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(AiAction.Summarize))

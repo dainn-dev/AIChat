@@ -18,7 +18,7 @@ const under = (path: string, roots: string[]) => roots.some((r) => path === r ||
  *   refresh cookie (rotated by the backend); the new cookies reach both this
  *   request's render and the browser;
  * - protected pages without a session go to /login?next=…;
- * - /login and /signup with a session go to the dashboard.
+ * - /login and /signup redirect only when the backend accepts the session.
  *
  * Server Actions check the session themselves too (src/lib/auth.ts).
  */
@@ -28,21 +28,34 @@ export async function proxy(req: NextRequest) {
   const refresh = req.cookies.get(REFRESH_COOKIE)?.value;
   // Prefetches never rotate the token: two parallel rotations of one refresh
   // token would sign the user out.
-  const prefetch = req.headers.has("next-router-prefetch");
+  const prefetch = req.headers.has("next-router-prefetch") || req.headers.get("purpose") === "prefetch";
 
-  let tokens: Tokens | null = null;
-  if (refresh && !prefetch && secondsLeft(access) < REFRESH_MARGIN_S) {
-    tokens = await renew(refresh);
-  }
-  const signedIn = Boolean(tokens) || secondsLeft(access) > 0;
-
-  if (under(path, PROTECTED) && !signedIn) {
+  const remaining = secondsLeft(access);
+  const renewal = refresh && !prefetch && remaining < REFRESH_MARGIN_S
+    ? await renew(refresh)
+    : null;
+  const tokens = renewal?.tokens ?? null;
+  const login = () => {
     const url = new URL("/login", req.url);
     url.searchParams.set("next", path + req.nextUrl.search);
     return NextResponse.redirect(url);
+  };
+
+  if (renewal?.rejected) {
+    return withoutSession(req, under(path, PROTECTED) ? login() : null);
   }
-  if (under(path, GUEST_ONLY) && signedIn) {
-    return withCookies(NextResponse.redirect(new URL("/dashboard", req.url)), tokens);
+  if (under(path, PROTECTED) && !tokens && remaining === 0) return login();
+
+  if (under(path, GUEST_ONLY)) {
+    const candidate = tokens?.access_token ?? (remaining > 0 ? access : undefined);
+    if (candidate) {
+      const status = await checkAccess(candidate);
+      if (status === 401) return withoutSession(req, null);
+      if (status === 200) {
+        return withCookies(NextResponse.redirect(new URL("/dashboard", req.url)), tokens);
+      }
+    }
+    // An outage is not a definitive rejection. Let the sign-in page render.
   }
   if (!tokens) return NextResponse.next();
 
@@ -52,7 +65,7 @@ export async function proxy(req: NextRequest) {
   return withCookies(NextResponse.next({ request: { headers: req.headers } }), tokens);
 }
 
-async function renew(refreshToken: string): Promise<Tokens | null> {
+async function renew(refreshToken: string): Promise<{ tokens: Tokens | null; rejected: boolean }> {
   try {
     const res = await fetch(`${BACKEND}/auth/refresh`, {
       method: "POST",
@@ -61,10 +74,34 @@ async function renew(refreshToken: string): Promise<Tokens | null> {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
-    return res.ok ? ((await res.json()) as Tokens) : null;
+    return { tokens: res.ok ? ((await res.json()) as Tokens) : null, rejected: res.status === 401 };
   } catch {
-    return null;
+    return { tokens: null, rejected: false };
   }
+}
+
+async function checkAccess(token: string): Promise<number | undefined> {
+  try {
+    const res = await fetch(`${BACKEND}/me`, {
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    void res.body?.cancel().catch(() => undefined);
+    return res.status;
+  } catch {
+    return undefined;
+  }
+}
+
+function withoutSession(req: NextRequest, redirect: NextResponse | null): NextResponse {
+  req.cookies.delete(ACCESS_COOKIE);
+  req.cookies.delete(REFRESH_COOKIE);
+  const res = redirect ?? NextResponse.next({ request: { headers: req.headers } });
+  res.cookies.delete(ACCESS_COOKIE);
+  res.cookies.delete(REFRESH_COOKIE);
+  res.headers.set("Cache-Control", "private, no-store");
+  return res;
 }
 
 function withCookies(res: NextResponse, tokens: Tokens | null): NextResponse {

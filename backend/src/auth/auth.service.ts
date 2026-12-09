@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   ConflictException,
   Injectable,
@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { Repository } from 'typeorm';
+import { IsNull, MoreThan, Repository } from 'typeorm';
 import { AuthConfig } from '../config/configuration';
 import { Tier } from '../common/tiers';
 import { UsageService } from '../usage/usage.service';
@@ -117,42 +117,45 @@ export class AuthService {
     return { user: toPublicUser(user), ...tokens };
   }
 
-  /**
-   * FR-A3: validate the presented refresh token, rotate it (revoke the old
-   * session, mint a new one) and return a fresh access + refresh pair.
-   */
+  /** FR-A3: rotate the single-use refresh token without replacing its session. */
   async refresh(refreshToken: string): Promise<RefreshResponse> {
+    const refreshTokenHash = this.hashToken(refreshToken);
     const session = await this.sessions.findOne({
-      where: { refreshTokenHash: this.hashToken(refreshToken) },
+      where: { refreshTokenHash },
     });
-
+    const invalid = () =>
+      new UnauthorizedException('Invalid or expired refresh token.');
     if (!session || session.revokedAt || session.expiresAt <= new Date()) {
-      throw new UnauthorizedException('Invalid or expired refresh token.');
+      throw invalid();
     }
 
     const user = await this.users.findOne({ where: { id: session.userId } });
-    if (!user) {
-      throw new UnauthorizedException('Invalid or expired refresh token.');
-    }
+    if (!user) throw invalid();
+    await this.expirePlan(user);
 
-    // Rotate: the presented token is single-use.
-    session.revokedAt = new Date();
-    await this.sessions.save(session);
-
-    // The new session keeps the client of the one it replaces.
-    return this.issueSession(user, session.client ?? undefined);
+    const next = this.newRefreshToken();
+    const accessToken = await this.signAccessToken(user, session.id);
+    // Consume only the exact token read above. Concurrent rotations and
+    // revocations cannot both update this row with the same credentials.
+    const result = await this.sessions.update(
+      {
+        id: session.id,
+        refreshTokenHash,
+        revokedAt: IsNull(),
+        expiresAt: MoreThan(new Date()),
+      },
+      { refreshTokenHash: next.hash, expiresAt: next.expiresAt },
+    );
+    if (!result.affected) throw invalid();
+    return { access_token: accessToken, refresh_token: next.token };
   }
 
-  /** FR-A4: revoke the refresh token so it can no longer be rotated. */
+  /** FR-A4: revoke the session identified by its current refresh token. */
   async logout(refreshToken: string): Promise<void> {
-    const session = await this.sessions.findOne({
-      where: { refreshTokenHash: this.hashToken(refreshToken) },
-    });
-    if (session && !session.revokedAt) {
-      session.revokedAt = new Date();
-      await this.sessions.save(session);
-    }
-    // Idempotent: unknown/already-revoked tokens still resolve to a 204.
+    await this.sessions.update(
+      { refreshTokenHash: this.hashToken(refreshToken), revokedAt: IsNull() },
+      { revokedAt: new Date() },
+    );
   }
 
   /** Backs `GET /me`: current user + tier + today's usage against limits. */
@@ -258,40 +261,54 @@ export class AuthService {
     }
   }
 
-  /** Mints an access JWT and persists a hashed refresh-token session. */
+  /**
+   * Persists a new session before returning the access and refresh tokens
+   * bound to it. Both credentials stop working when the session is revoked.
+   */
   async issueSession(
     user: User,
     client?: SessionClient,
   ): Promise<{ access_token: string; refresh_token: string }> {
     // A lapsed paid plan must not reach a new token.
     await this.expirePlan(user);
-    const payload: AccessTokenPayload = {
-      sub: user.id,
-      email: user.email,
-      tier: user.tier,
-    };
-    const accessToken = await this.jwt.signAsync(payload, {
-      secret: this.authConfig.jwtAccessSecret,
-      expiresIn: this.authConfig.accessTokenTtl,
-    });
 
-    const refreshToken = randomBytes(48).toString('base64url');
-    const expiresAt = new Date();
-    expiresAt.setDate(
-      expiresAt.getDate() + this.authConfig.refreshTokenTtlDays,
-    );
-
+    const refresh = this.newRefreshToken();
+    const sessionId = randomUUID();
+    const accessToken = await this.signAccessToken(user, sessionId);
     await this.sessions.save(
       this.sessions.create({
+        id: sessionId,
         userId: user.id,
-        refreshTokenHash: this.hashToken(refreshToken),
-        expiresAt,
+        refreshTokenHash: refresh.hash,
+        expiresAt: refresh.expiresAt,
         revokedAt: null,
         client: client ?? null,
       }),
     );
+    return { access_token: accessToken, refresh_token: refresh.token };
+  }
 
-    return { access_token: accessToken, refresh_token: refreshToken };
+  private newRefreshToken() {
+    const token = randomBytes(48).toString('base64url');
+    const expiresAt = new Date();
+    expiresAt.setDate(
+      expiresAt.getDate() + this.authConfig.refreshTokenTtlDays,
+    );
+    return { token, hash: this.hashToken(token), expiresAt };
+  }
+
+  private signAccessToken(user: User, sessionId: string): Promise<string> {
+    const payload: AccessTokenPayload = {
+      sub: user.id,
+      sid: sessionId,
+      email: user.email,
+      tier: user.tier,
+    };
+    return this.jwt.signAsync(payload, {
+      secret: this.authConfig.jwtAccessSecret,
+      expiresIn: this.authConfig.accessTokenTtl,
+      jwtid: randomUUID(),
+    });
   }
 
   /** Moves a lapsed paid plan back to `free`, in the row and in `user`. */

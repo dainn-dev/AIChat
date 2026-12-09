@@ -101,10 +101,11 @@ class AiChatController(
     /** Queues a user-initiated report. Like other keyboard AI reports, this is best effort. */
     fun reportAnswer(turn: KeyboardChatMessage): Boolean {
         onPrivacyModeChanged()
-        if (!containsAnswer(turn)) return false
+        if (!editor.isAvailable() || !containsAnswer(turn)) return false
         val content = turn.content.trim().takeUtf16Safe(MAX_REPORT_LENGTH)
         if (content.isBlank()) return false
         scope.launch {
+            if (!editor.isAvailable()) return@launch
             try {
                 reportContent(content)
             } catch (e: CancellationException) {
@@ -148,6 +149,10 @@ class AiChatController(
         val id = ++requestId
         _state.value = AiChatState(turns = turns, pending = true)
         job = scope.launch {
+            if (!editor.isAvailable()) {
+                _state.value = AiChatState(turns = turns, failure = AiFailure.UNAVAILABLE)
+                return@launch
+            }
             try {
                 val result = backend.chat(sent)
                 ensureActive()

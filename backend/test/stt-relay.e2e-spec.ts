@@ -1,3 +1,8 @@
+import {
+  TestAccessTokenModule,
+  TEST_SESSION_ID,
+  TEST_USER_ID,
+} from './support/test-access-token.module';
 import { INestApplication } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -99,6 +104,7 @@ describe('STT relay (e2e, no DB)', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
         JwtModule.register({ global: true }),
+        TestAccessTokenModule,
       ],
       providers: [
         SttRelayService,
@@ -119,12 +125,15 @@ describe('STT relay (e2e, no DB)', () => {
     const { jwtAccessSecret } = app
       .get(ConfigService)
       .getOrThrow<AuthConfig>('auth');
-    token = await app
-      .get(JwtService)
-      .signAsync(
-        { sub: 'user-1', email: 'a@b.com', tier: 'free' },
-        { secret: jwtAccessSecret, expiresIn: '5m' },
-      );
+    token = await app.get(JwtService).signAsync(
+      {
+        sub: TEST_USER_ID,
+        sid: TEST_SESSION_ID,
+        email: 'a@b.com',
+        tier: 'free',
+      },
+      { secret: jwtAccessSecret, expiresIn: '5m' },
+    );
   });
 
   afterAll(async () => {

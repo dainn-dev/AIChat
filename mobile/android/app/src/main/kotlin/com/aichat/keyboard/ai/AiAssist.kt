@@ -35,8 +35,6 @@ import com.aichat.keyboard.telemetry.AiChatTelemetry
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.ime.editor.EditorInstance
-import dev.patrickgold.florisboard.ime.keyboard.KeyboardManager
-import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.keyboardManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +68,7 @@ object AiAssist {
         val isIncognito = { keyboardManager.activeState.isIncognitoMode }
         return AiChatController(
             backend = AiChatTextBackend(client, isIncognito),
-            editor = ImeAiEditorPort(editorInstance, keyboardManager),
+            editor = ImeAiEditorPort(editorInstance),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             isIncognito = isIncognito,
             onBackendFailure = { AiChatTelemetry.onAiFailure(AiAction.Chat, it) },
@@ -93,7 +91,7 @@ object AiAssist {
                 // Incognito keyboard (private fields / incognito mode): the backend must not store the chat.
                 isIncognito = { keyboardManager.activeState.isIncognitoMode },
             ),
-            editor = ImeAiEditorPort(editorInstance, keyboardManager),
+            editor = ImeAiEditorPort(editorInstance),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             // Order matters: the first provider that finds the chat wins.
             capturer = ConversationCapturer(
@@ -226,19 +224,15 @@ internal class AiChatTextBackend(
  */
 internal class ImeAiEditorPort(
     private val editorInstance: EditorInstance,
-    private val keyboardManager: KeyboardManager,
 ) : AiEditorPort {
-    override fun isAvailable(): Boolean =
-        FlorisImeService.currentInputConnection() != null &&
-            !editorInstance.activeInfo.isRawInputEditor &&
-            keyboardManager.activeState.keyVariation != KeyVariation.PASSWORD
+    override fun isAvailable(): Boolean = FlorisImeService.currentKeyboardAiInputConnection() != null
 
     override fun readAllText(): FieldRead = readText(READ_LIMIT)
 
     override fun readSummaryText(): FieldRead = readText(AiAssistController.SUMMARIZE_MAX_LENGTH + 1)
 
     private fun readText(limit: Int): FieldRead {
-        val ic = FlorisImeService.currentInputConnection() ?: return FieldRead.Unreadable
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return FieldRead.Unreadable
         editorInstance.viInput.finishWord()
         ic.finishComposingText()
         val snapshot = ic.snapshot(limit) ?: return FieldRead.Unreadable
@@ -246,13 +240,13 @@ internal class ImeAiEditorPort(
     }
 
     override fun peekAllText(): FieldRead {
-        val ic = FlorisImeService.currentInputConnection() ?: return FieldRead.Unreadable
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return FieldRead.Unreadable
         val snapshot = ic.snapshot() ?: return FieldRead.Unreadable
         return if (snapshot.isTruncated) FieldRead.TooLong else FieldRead.Text(snapshot.text)
     }
 
     override fun replaceAllText(text: String): Boolean {
-        val ic = FlorisImeService.currentInputConnection() ?: return false
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return false
         editorInstance.viInput.reset()
         ic.beginBatchEdit()
         try {
@@ -269,8 +263,7 @@ internal class ImeAiEditorPort(
     }
 
     override fun insertAtCursor(text: String): Boolean {
-        if (!isAvailable()) return false
-        val ic = FlorisImeService.currentInputConnection() ?: return false
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return false
         editorInstance.viInput.finishWord()
         ic.finishComposingText()
         return ic.commitText(text, 1)

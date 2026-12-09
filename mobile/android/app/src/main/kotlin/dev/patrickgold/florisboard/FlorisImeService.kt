@@ -83,6 +83,7 @@ import dev.patrickgold.florisboard.ime.core.SelectSubtypePanel
 import dev.patrickgold.florisboard.ime.core.isSubtypeSelectionShowing
 import dev.patrickgold.florisboard.ime.editor.EditorRange
 import dev.patrickgold.florisboard.ime.editor.FlorisEditorInfo
+import dev.patrickgold.florisboard.ime.editor.InputAttributes
 import dev.patrickgold.florisboard.ime.input.InputFeedbackController
 import dev.patrickgold.florisboard.ime.input.LocalInputFeedbackController
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
@@ -149,6 +150,13 @@ class FlorisImeService : LifecycleInputMethodService() {
 
         fun currentInputConnection(): InputConnection? {
             return FlorisImeServiceReference.get()?.currentInputConnection
+        }
+
+        /** Keyboard AI must use the active framework EditorInfo before accessing the editor. */
+        internal fun currentKeyboardAiInputConnection(): InputConnection? {
+            val service = FlorisImeServiceReference.get() ?: return null
+            if (!InputAttributes.allowsKeyboardAi(service.currentInputEditorInfo?.inputType)) return null
+            return service.currentInputConnection
         }
 
         fun inputFeedbackController(): InputFeedbackController? {

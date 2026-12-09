@@ -1,4 +1,4 @@
-import { Logger, Module, Provider } from '@nestjs/common';
+import { Module, Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SttConfig } from '../config/configuration';
 import { LiveModule } from '../live/live.module';
@@ -16,19 +16,13 @@ export const sttUpstreamFactory: Provider = {
   inject: [ConfigService],
   useFactory: (config: ConfigService): SttUpstreamFactory => {
     const stt = config.getOrThrow<SttConfig>('stt');
-    const key = stt.apiKey;
-    if (stt.provider !== 'stub' && !key) {
-      new Logger('SttModule').warn(
-        `STT provider "${stt.provider}" has no API key; using the stub.`,
-      );
-    }
-    if (stt.provider === 'soniox' && key) {
+    if (stt.provider === 'soniox') {
       return (cfg, events) =>
-        new SonioxUpstream(cfg, events, key, stt.sonioxModel);
+        new SonioxUpstream(cfg, events, stt.apiKey, stt.sonioxModel);
     }
-    if (stt.provider === 'deepgram' && key) {
+    if (stt.provider === 'deepgram') {
       return (cfg, events) =>
-        new DeepgramUpstream(cfg, events, key, stt.deepgramModel);
+        new DeepgramUpstream(cfg, events, stt.apiKey, stt.deepgramModel);
     }
     return (cfg, events) => new StubUpstream(cfg, events);
   },

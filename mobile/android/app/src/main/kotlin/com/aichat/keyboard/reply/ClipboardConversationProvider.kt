@@ -34,17 +34,22 @@ class ClipboardConversationProvider(private val context: Context) : Conversation
         ClipboardReplyPolicy.mayFallBack(earlier.values)
 
     override suspend fun capture(): CaptureResult {
+        val ic = FlorisImeService.currentKeyboardAiInputConnection()
+            ?: return CaptureResult.Unavailable(UnavailableReason.NOTHING_FOUND)
         val clip = ClipboardReplyPolicy.pick(florisClip(), systemClip())
-        val message = ClipboardReplyPolicy.messageFrom(clip, System.currentTimeMillis(), currentFieldText())
+        val message = ClipboardReplyPolicy.messageFrom(clip, System.currentTimeMillis(), currentFieldText(ic))
             ?: return CaptureResult.Unavailable(UnavailableReason.NOTHING_FOUND)
         return CaptureResult.Captured(CapturedConversation(listOf(ChatMessage(MessageSender.THEM, message))))
     }
 
-    fun fullCopiedText(summaryLimit: Int): String? = ClipboardReplyPolicy.eligibleText(
-        ClipboardReplyPolicy.pick(florisClip(), systemClip()),
-        System.currentTimeMillis(),
-        currentFieldText(readLimit = summaryLimit + 1),
-    )
+    fun fullCopiedText(summaryLimit: Int): String? {
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return null
+        return ClipboardReplyPolicy.eligibleText(
+            ClipboardReplyPolicy.pick(florisClip(), systemClip()),
+            System.currentTimeMillis(),
+            currentFieldText(ic, readLimit = summaryLimit + 1),
+        )
+    }
 
     private fun florisClip(): ClipSnapshot? = runCatching {
         val clipboardManager by context.clipboardManager()
@@ -57,8 +62,7 @@ class ClipboardConversationProvider(private val context: Context) : Conversation
     }.getOrNull()
 
     /** The whole focused field, to skip a clip that is just the user's own draft. Null when unreadable. */
-    private fun currentFieldText(readLimit: Int = FIELD_READ_LIMIT): String? = runCatching {
-        val ic: InputConnection = FlorisImeService.currentInputConnection() ?: return@runCatching null
+    private fun currentFieldText(ic: InputConnection, readLimit: Int = FIELD_READ_LIMIT): String? = runCatching {
         val before = ic.getTextBeforeCursor(readLimit, 0)
         val after = ic.getTextAfterCursor(readLimit, 0)
         if (before == null && after == null) return@runCatching null

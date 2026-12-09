@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   api,
+  ApiError,
   type BillingOverview,
   type Order,
   type UsageHistoryPage,
@@ -49,7 +51,10 @@ export default async function BillingPage({
   const [overview, usage] = await Promise.all([
     api<BillingOverview>("/v1/billing", { token }),
     api<UsageHistoryPage>(`/v1/billing/usage?${query}`, { token }),
-  ]);
+  ]).catch((err: unknown) => {
+    if (err instanceof ApiError && err.status === 401) redirect("/login?next=/billing");
+    throw err;
+  });
 
   return (
     <div className="mx-auto max-w-5xl space-y-10 px-5 py-10">

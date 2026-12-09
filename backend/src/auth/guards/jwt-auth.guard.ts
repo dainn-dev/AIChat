@@ -4,10 +4,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
-import { AuthConfig } from '../../config/configuration';
+import { AccessTokenService } from '../access-token.service';
 import { AccessTokenPayload } from '../jwt-payload';
 
 /**
@@ -17,30 +15,21 @@ import { AccessTokenPayload } from '../jwt-payload';
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(
-    private readonly jwt: JwtService,
-    private readonly config: ConfigService,
-  ) {}
+  constructor(private readonly accessTokens: AccessTokenService) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     const token = this.extractBearerToken(request);
-
     if (!token) {
       throw new UnauthorizedException('Missing or malformed bearer token.');
     }
 
-    const { jwtAccessSecret } = this.config.getOrThrow<AuthConfig>('auth');
-
-    try {
-      const payload = this.jwt.verify<AccessTokenPayload>(token, {
-        secret: jwtAccessSecret,
-      });
-      (request as Request & { user: AccessTokenPayload }).user = payload;
-      return true;
-    } catch {
+    const payload = await this.accessTokens.authenticate(token);
+    if (!payload) {
       throw new UnauthorizedException('Invalid or expired access token.');
     }
+    (request as Request & { user: AccessTokenPayload }).user = payload;
+    return true;
   }
 
   private extractBearerToken(request: Request): string | null {

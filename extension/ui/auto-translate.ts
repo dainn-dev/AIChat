@@ -24,7 +24,7 @@ export function startAutoTranslate(adapter: SiteAdapter, onState: (s: AutoState)
   const last = new WeakMap<HTMLElement, LastTranslation>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let hide: ReturnType<typeof setTimeout> | undefined;
-  // Bumped by every input: a result for older text is dropped.
+  // Bumped by trusted input: a result for older text is dropped.
   let run = 0;
   let cfg: { at: number; value: Promise<Settings | null> } | undefined;
 
@@ -66,7 +66,8 @@ export function startAutoTranslate(adapter: SiteAdapter, onState: (s: AutoState)
   }
 
   const onInput = (e: Event) => {
-    if ((e as InputEvent).isComposing) return;
+    // Page scripts must not be able to schedule a paid translation via dispatchEvent.
+    if (!e.isTrusted || (e as InputEvent).isComposing) return;
     const composer = adapter.composers().find((c) => c.contains(e.target as Node));
     if (!composer) return;
     const id = ++run;

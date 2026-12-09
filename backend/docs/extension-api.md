@@ -242,6 +242,14 @@ read (no slide, diagram, chart, code or document). The image goes to
 
 ## Speech relay (`/v1/stt/stream`, WebSocket)
 
+Server setup: `STT_PROVIDER=soniox` requires `SONIOX_API_KEY`;
+`STT_PROVIDER=deepgram` requires `DEEPGRAM_API_KEY`. The backend refuses to
+start if the selected vendor's key is missing. If the provider is unset, it
+selects Soniox first, then Deepgram, based on which vendor-specific key is
+present. With neither key, or with `STT_PROVIDER=stub`, it uses the keyless
+stub. Before upgrading, move any legacy `STT_API_KEY` to the appropriate
+vendor variable and unset it; a non-blank `STT_API_KEY` is rejected.
+
 Streams microphone or tab audio and returns transcripts and translations.
 The provider, its key and its model stay on the server. Seconds are metered
 in `stt_seconds` (monthly) from the audio actually received.
