@@ -53,8 +53,9 @@ object TelemetryMapping {
 
     private fun AiAction.kind(): AiActionKind = when (this) {
         is AiAction.Reply -> AiActionKind.REPLY
-        AiAction.Summarize -> AiActionKind.SUMMARIZE
-        is AiAction.Rewrite -> AiActionKind.REWRITE
+        AiAction.Summarize, is AiAction.SummarizeText -> AiActionKind.SUMMARIZE
+        is AiAction.Rewrite, is AiAction.Rephrase -> AiActionKind.REWRITE
+        AiAction.Chat -> AiActionKind.CHAT
         is AiAction.Write -> AiActionKind.WRITE
         AiAction.Correct -> AiActionKind.CORRECT
         is AiAction.Translate -> AiActionKind.TRANSLATE

@@ -4,9 +4,16 @@ import com.aichat.keyboard.core.network.auth.AuthTokens
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.model.ChatMessage
+import com.aichat.keyboard.core.network.model.ChatRole
+import com.aichat.keyboard.core.network.model.KeyboardChatMessage
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
+import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
+import com.aichat.keyboard.core.network.model.KeyboardSummarizeRequest
+import com.aichat.keyboard.core.network.model.KeyboardTextSummarizeRequest
 import com.aichat.keyboard.core.network.model.MessageSender
 import com.aichat.keyboard.core.network.model.OutputLang
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.TelemetryBatchRequest
 import com.aichat.keyboard.core.network.model.TelemetryEventWire
 import com.aichat.keyboard.core.network.model.Tone
@@ -300,6 +307,86 @@ class AiChatClientTest {
         assertIs<ApiError.Unauthorized>((result as ApiResult.Failure).error)
         assertEquals(3, server.requestCount)
         assertEquals(newTokens, store.current())
+    }
+
+    // -- Writing tools ----------------------------------------------------------------------------------------
+
+    @Test
+    fun `rewrite posts mode-only requests with lowercase modes`() = runBlocking {
+        val client = client(InMemoryTokenStore(oldTokens))
+        val modes = mapOf(RewriteMode.IMPROVE to "improve", RewriteMode.SHORTEN to "shorten", RewriteMode.EXPAND to "expand")
+        for ((mode, wireName) in modes) {
+            server.enqueue(jsonResponse(200, """{"text":"Sounds good.","usage":${Payloads.USAGE}}"""))
+
+            val result = client.rewrite(KeyboardRewriteRequest(text = "ok sounds good", mode = mode))
+
+            assertEquals("Sounds good.", (result as ApiResult.Success).value.text)
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/v1/keyboard/rewrite", request.path)
+            assertEquals(Json.parseToJsonElement("""{"text":"ok sounds good","mode":"$wireName"}"""), request.json())
+        }
+    }
+
+    @Test
+    fun `text and conversation summaries share a route but use different wire shapes`() = runBlocking {
+        val client = client(InMemoryTokenStore(oldTokens))
+        val usage = """{"replies_used":1,"screenshots_used":0,"wallet":{"currency":"VND","balance_vnd":125000},"last_charge_vnd":40}"""
+        server.enqueue(jsonResponse(200, """{"text":"Họp lúc 3 giờ.","usage":$usage}"""))
+        server.enqueue(jsonResponse(200, """{"summary":"Meeting planned.","interest_score":72,"usage":$usage}"""))
+
+        val text = client.summarizeText(KeyboardTextSummarizeRequest("We're meeting at 3.", OutputLang.VI))
+        val conversation = client.summarize(
+            KeyboardSummarizeRequest(listOf(ChatMessage(MessageSender.THEM, "We're meeting at 3."))),
+        )
+
+        val textResult = (text as ApiResult.Success).value
+        assertEquals("Họp lúc 3 giờ.", textResult.text)
+        assertEquals(125_000L, textResult.usage.wallet?.balanceVnd)
+        assertEquals(40L, textResult.usage.lastChargeVnd)
+        val conversationResult = (conversation as ApiResult.Success).value
+        assertEquals("Meeting planned.", conversationResult.summary)
+        assertEquals(72, conversationResult.interestScore)
+
+        val textRequest = server.takeRequest()
+        assertEquals("POST", textRequest.method)
+        assertEquals("/v1/keyboard/summarize", textRequest.path)
+        assertEquals("Bearer access-old", textRequest.getHeader("Authorization"))
+        assertEquals(Json.parseToJsonElement("""{"text":"We're meeting at 3.","lang":"vi"}"""), textRequest.json())
+        val conversationRequest = server.takeRequest()
+        assertEquals("POST", conversationRequest.method)
+        assertEquals("/v1/keyboard/summarize", conversationRequest.path)
+        val conversationBody = """{"conversation":[{"sender":"them","content":"We're meeting at 3."}]}"""
+        assertEquals(Json.parseToJsonElement(conversationBody), conversationRequest.json())
+    }
+
+    @Test
+    fun `chat posts ordered turns with lowercase roles and decodes text`() = runBlocking {
+        server.enqueue(jsonResponse(200, """{"text":"Thanks for inviting me!","usage":${Payloads.USAGE}}"""))
+        val request = KeyboardChatRequest(
+            messages = listOf(
+                KeyboardChatMessage(ChatRole.USER, "How do I decline an invite?"),
+                KeyboardChatMessage(ChatRole.ASSISTANT, "Thank them first."),
+                KeyboardChatMessage(ChatRole.USER, "Write that part for me."),
+            ),
+            lang = OutputLang.EN,
+        )
+
+        val result = client(InMemoryTokenStore(oldTokens)).chat(request)
+
+        assertEquals("Thanks for inviting me!", (result as ApiResult.Success).value.text)
+        val recorded = server.takeRequest()
+        assertEquals("POST", recorded.method)
+        assertEquals("/v1/keyboard/chat", recorded.path)
+        assertEquals("Bearer access-old", recorded.getHeader("Authorization"))
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"messages":[{"role":"user","content":"How do I decline an invite?"},
+                    {"role":"assistant","content":"Thank them first."},
+                    {"role":"user","content":"Write that part for me."}],"lang":"en"}""",
+            ),
+            recorded.json(),
+        )
     }
 
     // -- Error mapping over HTTP -------------------------------------------------------------------------------

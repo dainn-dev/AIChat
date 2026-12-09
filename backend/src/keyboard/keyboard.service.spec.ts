@@ -21,7 +21,12 @@ const USAGE = {
   screenshots_used: 0,
   screenshots_limit: 5,
 };
-const user = { sub: 'user-1', email: 'a@b.com', tier: Tier.Free };
+const user = {
+  sub: 'user-1',
+  sid: 'session-1',
+  email: 'a@b.com',
+  tier: Tier.Free,
+};
 const suggestions = [{ tone: Tone.Friendly, text: 'ok nhé' }];
 const STICKER_TAGS = ['ok', 'thanks'];
 

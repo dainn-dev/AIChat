@@ -17,7 +17,8 @@ export function secondsLeft(jwt: string | undefined, now = Date.now()): number {
   if (!jwt) return 0;
   try {
     const payload = JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number };
-    return Math.max(0, Math.floor((payload.exp ?? 0) - now / 1000));
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return 0;
+    return Math.max(0, Math.floor(payload.exp - now / 1000));
   } catch {
     return 0;
   }

@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import dev.patrickgold.florisboard.ime.editor.InputAttributes
 
 /** Flattens a window's accessibility tree into [CapturedNode]s, bounded in size and time. */
 internal object AccessibilityNodeMapper {
@@ -47,7 +48,8 @@ internal object AccessibilityNodeMapper {
 
     private fun map(node: AccessibilityNodeInfo, bounds: Rect): CapturedNode {
         node.getBoundsInScreen(bounds)
-        val password = node.isPassword
+        // Capture runs off the IME thread; focus may have changed since the controller's eligibility check.
+        val password = node.isPassword || InputAttributes.wrap(node.inputType).isPassword
         return CapturedNode(
             text = if (password) null else node.text?.toString(),
             contentDescription = if (password) null else node.contentDescription?.toString(),

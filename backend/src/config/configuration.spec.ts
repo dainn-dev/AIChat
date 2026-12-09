@@ -52,3 +52,68 @@ describe('configuration', () => {
     expect('prices' in wallet).toBe(false);
   });
 });
+
+describe('speech provider credentials', () => {
+  const names = [
+    'STT_PROVIDER',
+    'STT_API_KEY',
+    'SONIOX_API_KEY',
+    'DEEPGRAM_API_KEY',
+  ] as const;
+
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', { ...process.env });
+    for (const name of names) delete process.env[name];
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['soniox', 'SONIOX_API_KEY', 'DEEPGRAM_API_KEY'],
+    ['deepgram', 'DEEPGRAM_API_KEY', 'SONIOX_API_KEY'],
+  ] as const)('uses only the matching key for %s', (provider, own, other) => {
+    process.env.STT_PROVIDER = provider;
+    process.env[other] = 'other-key';
+    process.env[own] = '   ';
+    expect(() => configuration()).toThrow(`requires ${own}`);
+    process.env[own] = ' matching-key ';
+    expect(configuration().stt).toMatchObject({
+      provider,
+      apiKey: 'matching-key',
+    });
+  });
+
+  it('defaults to the keyless stub, then auto-detects with Soniox precedence', () => {
+    expect(configuration().stt.provider).toBe('stub');
+    process.env.DEEPGRAM_API_KEY = 'deepgram-fixture';
+    expect(configuration().stt).toMatchObject({
+      provider: 'deepgram',
+      apiKey: 'deepgram-fixture',
+    });
+    process.env.SONIOX_API_KEY = 'soniox-fixture';
+    expect(configuration().stt).toMatchObject({
+      provider: 'soniox',
+      apiKey: 'soniox-fixture',
+    });
+    process.env.STT_PROVIDER = 'stub';
+    expect(configuration().stt.provider).toBe('stub');
+    expect(configuration().stt).not.toHaveProperty('apiKey');
+  });
+
+  it('rejects a legacy generic key even when a vendor key is present, without disclosing it', () => {
+    process.env.STT_PROVIDER = 'soniox';
+    process.env.SONIOX_API_KEY = 'soniox-fixture';
+    process.env.STT_API_KEY = 'legacy-fixture';
+    expect(() => configuration()).toThrow(
+      /^STT_API_KEY is no longer supported\. Move it to SONIOX_API_KEY or DEEPGRAM_API_KEY, as appropriate, and unset STT_API_KEY\.$/,
+    );
+  });
+
+  it('rejects unknown providers rather than silently choosing another', () => {
+    process.env.STT_PROVIDER = 'typo';
+    process.env.SONIOX_API_KEY = 'soniox-fixture';
+    expect(() => configuration()).toThrow(
+      'STT_PROVIDER must be soniox, deepgram, or stub.',
+    );
+  });
+});

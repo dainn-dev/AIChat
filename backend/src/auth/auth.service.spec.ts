@@ -11,7 +11,6 @@ import { AuthConfig } from '../config/configuration';
 import { Tier } from '../common/tiers';
 import { UsageService } from '../usage/usage.service';
 import { UsageSummary } from '../usage/dto/usage-summary';
-import { AuthSession } from './entities/auth-session.entity';
 import { User } from './entities/user.entity';
 import { ConversationErasureService } from '../conversations/conversation-erasure.service';
 
@@ -140,6 +139,7 @@ describe('AuthService', () => {
       expect(sessions.save).toHaveBeenCalledTimes(1);
       const session = sessions.save.mock.calls[0][0];
       expect(session.refreshTokenHash).not.toBe(res.refresh_token);
+      expect(jwt.decode(res.access_token)).toMatchObject({ sid: session.id });
     });
 
     it('rejects a duplicate email with 409', async () => {
@@ -187,24 +187,49 @@ describe('AuthService', () => {
   });
 
   describe('refresh', () => {
-    it('rotates a valid refresh token and revokes the old session', async () => {
-      const existing: Partial<AuthSession> = {
+    it('rotates the refresh token in the same session', async () => {
+      sessions.findOne.mockResolvedValue({
         id: 'sess-old',
         userId: 'user-1',
-        refreshTokenHash: 'irrelevant — matched by query',
         expiresAt: new Date(Date.now() + 86_400_000),
         revokedAt: null,
-      };
-      sessions.findOne.mockResolvedValue(existing);
+      });
       users.findOne.mockResolvedValue(await buildUser());
+      sessions.update.mockResolvedValue({ affected: 1 });
 
       const res = await service.refresh('some-refresh-token');
 
-      // Old session revoked, then a new session persisted → 2 saves.
-      expect(existing.revokedAt).toBeInstanceOf(Date);
-      expect(sessions.save).toHaveBeenCalledTimes(2);
-      expect(res.access_token).toEqual(expect.any(String));
-      expect(res.refresh_token).toEqual(expect.any(String));
+      expect(sessions.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'sess-old',
+          refreshTokenHash: service.hashToken('some-refresh-token'),
+          revokedAt: expect.objectContaining({ type: 'isNull' }),
+          expiresAt: expect.objectContaining({
+            type: 'moreThan',
+            value: expect.any(Date),
+          }),
+        }),
+        expect.objectContaining({
+          refreshTokenHash: service.hashToken(res.refresh_token),
+        }),
+      );
+      expect(jwt.decode(res.access_token)).toMatchObject({ sid: 'sess-old' });
+      expect(sessions.save).not.toHaveBeenCalled();
+    });
+
+    it('does not issue credentials when the conditional rotation loses', async () => {
+      sessions.findOne.mockResolvedValue({
+        id: 'sess-old',
+        userId: 'user-1',
+        expiresAt: new Date(Date.now() + 86_400_000),
+        revokedAt: null,
+      });
+      users.findOne.mockResolvedValue(await buildUser());
+      sessions.update.mockResolvedValue({ affected: 0 });
+      await expect(service.refresh('stale')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(sessions.save).not.toHaveBeenCalled();
     });
 
     it('rejects an unknown refresh token with 401', async () => {
@@ -238,18 +263,19 @@ describe('AuthService', () => {
   });
 
   describe('logout', () => {
-    it('revokes a live session', async () => {
-      const session: Partial<AuthSession> = { revokedAt: null };
-      sessions.findOne.mockResolvedValue(session);
+    it('revokes the session matching the refresh token hash', async () => {
       await service.logout('token');
-      expect(session.revokedAt).toBeInstanceOf(Date);
-      expect(sessions.save).toHaveBeenCalledWith(session);
+      expect(sessions.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          refreshTokenHash: service.hashToken('token'),
+        }),
+        { revokedAt: expect.any(Date) },
+      );
     });
 
-    it('is a no-op (still resolves) for an unknown token', async () => {
-      sessions.findOne.mockResolvedValue(null);
+    it('is a no-op for an unknown token', async () => {
+      sessions.update.mockResolvedValue({ affected: 0 });
       await expect(service.logout('unknown')).resolves.toBeUndefined();
-      expect(sessions.save).not.toHaveBeenCalled();
     });
   });
 

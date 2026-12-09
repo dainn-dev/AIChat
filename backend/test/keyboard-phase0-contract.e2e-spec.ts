@@ -1,3 +1,8 @@
+import {
+  TestAccessTokenModule,
+  TEST_SESSION_ID,
+  TEST_USER_ID,
+} from './support/test-access-token.module';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -42,6 +47,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
         JwtModule.register({ global: true }),
+        TestAccessTokenModule,
       ],
       controllers: [KeyboardController, MeController, ConversationsController],
       providers: [
@@ -77,12 +83,15 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
     const { jwtAccessSecret } = app
       .get(ConfigService)
       .getOrThrow<AuthConfig>('auth');
-    token = await app
-      .get(JwtService)
-      .signAsync(
-        { sub: 'user-1', email: 'a@b.com', tier: 'free' },
-        { secret: jwtAccessSecret, expiresIn: '5m' },
-      );
+    token = await app.get(JwtService).signAsync(
+      {
+        sub: TEST_USER_ID,
+        sid: TEST_SESSION_ID,
+        email: 'a@b.com',
+        tier: 'free',
+      },
+      { secret: jwtAccessSecret, expiresIn: '5m' },
+    );
   });
 
   afterAll(async () => {
@@ -115,7 +124,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
       expect(res.body).toHaveProperty('conversation_id', null);
       expect(res.body.sticker_tags).toEqual(['ok', 'thanks']);
       const [user, dto] = keyboard.reply.mock.calls[0];
-      expect(user.sub).toBe('user-1');
+      expect(user.sub).toBe(TEST_USER_ID);
       expect(dto).toMatchObject({
         platform: 'zalo',
         contact_label: 'Linh',
@@ -184,7 +193,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ settings: { memory_opt_in: true } });
-      expect(auth.updateSettings).toHaveBeenCalledWith('user-1', {
+      expect(auth.updateSettings).toHaveBeenCalledWith(TEST_USER_ID, {
         memory_opt_in: true,
       });
     });
@@ -199,7 +208,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
         .send({ training_opt_in: true });
 
       expect(res.status).toBe(200);
-      expect(auth.updateSettings).toHaveBeenCalledWith('user-1', {
+      expect(auth.updateSettings).toHaveBeenCalledWith(TEST_USER_ID, {
         training_opt_in: true,
       });
     });
@@ -235,7 +244,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
         .get('/conversations?limit=5&offset=10')
         .set(bearer());
       expect(res.status).toBe(200);
-      expect(conversations.list).toHaveBeenCalledWith('user-1', {
+      expect(conversations.list).toHaveBeenCalledWith(TEST_USER_ID, {
         limit: 5,
         offset: 10,
       });
@@ -262,7 +271,7 @@ describe('Android Phase 0 contract (e2e, no DB)', () => {
       conversations.remove.mockResolvedValue(undefined);
       const res = await http().delete(`/conversations/${id}`).set(bearer());
       expect(res.status).toBe(204);
-      expect(conversations.remove).toHaveBeenCalledWith('user-1', id);
+      expect(conversations.remove).toHaveBeenCalledWith(TEST_USER_ID, id);
     });
 
     it('400s on a non-UUID id without touching the service', async () => {

@@ -4,8 +4,7 @@ import { TelemetryService } from './telemetry.service';
 
 /**
  * Anonymous app telemetry. `PosthogService` comes from the global
- * `ObservabilityModule`; `JwtAuthGuard` needs only the global `JwtModule` and
- * `ConfigService`, so nothing is imported.
+ * `ObservabilityModule`; `JwtAuthGuard` uses the global `AccessTokenModule`.
  */
 @Module({
   controllers: [TelemetryController],

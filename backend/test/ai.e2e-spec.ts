@@ -1,4 +1,9 @@
 import {
+  TestAccessTokenModule,
+  TEST_SESSION_ID,
+  TEST_USER_ID,
+} from './support/test-access-token.module';
+import {
   Global,
   INestApplication,
   Module,
@@ -68,6 +73,7 @@ describe('AI endpoints (e2e)', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
         JwtModule.register({ global: true }),
+        TestAccessTokenModule,
         ObservabilityModule,
         AiModule,
       ],
@@ -92,12 +98,15 @@ describe('AI endpoints (e2e)', () => {
     const { jwtAccessSecret } = app
       .get(ConfigService)
       .getOrThrow<AuthConfig>('auth');
-    token = await app
-      .get(JwtService)
-      .signAsync(
-        { sub: 'user-1', email: 'a@b.com', tier: 'free' },
-        { secret: jwtAccessSecret, expiresIn: '5m' },
-      );
+    token = await app.get(JwtService).signAsync(
+      {
+        sub: TEST_USER_ID,
+        sid: TEST_SESSION_ID,
+        email: 'a@b.com',
+        tier: 'free',
+      },
+      { secret: jwtAccessSecret, expiresIn: '5m' },
+    );
   });
 
   afterAll(async () => {
@@ -143,7 +152,7 @@ describe('AI endpoints (e2e)', () => {
     // Metered as one reply for the token's user and tier.
     expect(usage.meter).toHaveBeenCalledWith(
       expect.objectContaining({
-        userId: 'user-1',
+        userId: TEST_USER_ID,
         tier: 'free',
         charge: expect.objectContaining({
           metric: UsageMetric.Reply,

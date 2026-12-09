@@ -7,6 +7,7 @@ package com.aichat.keyboard.ai
 import com.aichat.keyboard.core.network.error.ApiError
 import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.model.OutputLang
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.Tone
 import com.aichat.keyboard.reply.CapturedConversation
 import com.aichat.keyboard.reply.ConversationCapturer
@@ -25,6 +26,11 @@ import java.io.InterruptedIOException
 sealed interface AiAction {
     data class Rewrite(val tone: Tone) : AiAction
 
+    data class Rephrase(val mode: RewriteMode) : AiAction
+
+    /** Chat is recorded for action-level telemetry and report classification. */
+    data object Chat : AiAction
+
     /**
      * Write a new message from the request typed in the field ("birthday wishes for my boss"); the result
      * replaces the field. [lang] is the keyboard language (null: the request's own).
@@ -42,6 +48,9 @@ sealed interface AiAction {
 
     /** Summarize the chat behind the field: what it is about, how interested they seem, red flags. */
     data object Summarize : AiAction
+
+    /** Summarize copied text (or the focused field) without editing the field. */
+    data class SummarizeText(val lang: OutputLang? = null) : AiAction
 }
 
 /** Why an AI action did not change the field. Each one maps to a localized message in the smartbar. */
@@ -49,7 +58,9 @@ enum class AiFailure {
     /** No editor, or a field where text must not leave the device (password). */
     UNAVAILABLE,
     EMPTY_TEXT,
+    EMPTY_PROMPT,
     TOO_LONG,
+    SUMMARY_TOO_LONG,
     NOT_SIGNED_IN,
     QUOTA,
     INSUFFICIENT_BALANCE,
@@ -72,12 +83,23 @@ enum class AiFailure {
     UNSUPPORTED_CHAT_APP,
 }
 
+enum class AiMenu { TONE, REWRITE }
+
 sealed interface AiAssistState {
     /** The smartbar shows its normal suggestions. */
     data object Closed : AiAssistState
 
     /** The action chips are shown. */
     data object Ready : AiAssistState
+
+    data class Submenu(val menu: AiMenu) : AiAssistState
+
+    data object Chatting : AiAssistState
+
+    /** Proofreading found no changes. */
+    data object NoIssues : AiAssistState
+
+    data class TextSummary(val text: String) : AiAssistState
 
     /** [fromSuggestions]: a reply request started from [Suggestions] (another tone), so the tall bar stays. */
     data class Loading(val action: AiAction, val fromSuggestions: Boolean = false) : AiAssistState
@@ -95,7 +117,11 @@ sealed interface AiAssistState {
      * Reply flow: suggested replies; picking one fills the field. [stickerTags]: stickers that fit the chat
      * (from the backend's `sticker_tags`), shown next to the replies.
      */
-    data class Suggestions(val replies: List<String>, val stickerTags: List<StickerTag> = emptyList()) : AiAssistState
+    data class Suggestions(
+        val replies: List<String>,
+        val stickerTags: List<StickerTag> = emptyList(),
+        val tone: Tone? = null,
+    ) : AiAssistState
 
     /** Summary flow: the summary of the chat, shown in the tall bar until dismissed. */
     data class Summary(val summary: ConversationSummary) : AiAssistState
@@ -170,6 +196,11 @@ interface AiEditorPort {
     /** The whole field text, [FieldRead.TooLong] past the read cap, or [FieldRead.Unreadable]. */
     fun readAllText(): FieldRead
 
+    /** A larger, still bounded read for text summarization. */
+    fun readSummaryText(): FieldRead = readAllText()
+
+    fun insertAtCursor(text: String): Boolean = false
+
     /**
      * Like [readAllText], but leaves the word being composed alone (live translation reads while the user types,
      * and finishing the word would break Vietnamese tone typing).
@@ -220,6 +251,10 @@ class AiAssistController(
     private val onBackendFailure: (AiAction, ApiError?) -> Unit = { _, _ -> },
     /** Sends a report of AI output the user flagged (Google Play generative-AI policy); must not throw. */
     private val reportContent: suspend (AiContentReport) -> Unit = {},
+    /** The whole eligible clip, never the capped version used for replies. */
+    private val copiedSummaryText: () -> String? = { null },
+    private val onChatClosed: () -> Unit = {},
+    private val onChatReset: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<AiAssistState>(AiAssistState.Closed)
     val state: StateFlow<AiAssistState> = _state.asStateFlow()
@@ -228,6 +263,8 @@ class AiAssistController(
 
     /** The text transform behind the current [AiAssistState.Done], for a report of its result. */
     private var lastTransform: AiAction? = null
+
+    private var lastReplyTone: Tone? = null
 
     /** The running or debounced live translation, separate from [job] so typing never cancels another action. */
     private var translateJob: Job? = null
@@ -258,13 +295,16 @@ class AiAssistController(
      * another action runs.
      */
     fun toggleTranslate(defaultLang: String, copiedDefaultLang: String) {
+        if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
         when (_state.value) {
             is AiAssistState.Translating -> reset()
             is AiAssistState.Loading -> Unit
             else -> {
+                if (_state.value == AiAssistState.Chatting) onChatClosed()
                 _state.value = AiAssistState.Translating(lastTranslateLang ?: defaultLang)
                 cancelTranslation()
                 translateJob = scope.launch {
+                    if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
                     val copied = copiedText()?.trim()?.takeIf { it.isNotEmpty() }
                     val s = translating ?: return@launch
                     if (copied == null) return@launch translateField(force = false)
@@ -322,6 +362,7 @@ class AiAssistController(
             copied = copied.copy(targetLang = lang, preview = TranslatePreview.Loading(copied.source)),
         )
         translateJob = scope.launch {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
             val result = backend.run(AiAction.Translate(lang), copied.source)
             if (translating?.copied?.targetLang != lang) return@launch
             setCopied(
@@ -385,14 +426,18 @@ class AiAssistController(
      * field) and closes it. Returns false when nothing reportable is shown.
      */
     fun reportContent(): Boolean {
+        if (!editor.isAvailable()) return false
         val report = when (val s = _state.value) {
-            // The tone is not kept with the suggestions; a report only needs to know they were replies.
-            is AiAssistState.Suggestions -> AiContentReport(AiAction.Reply(Tone.FRIENDLY), s.replies.joinToString("\n"))
+            is AiAssistState.Suggestions -> AiContentReport(
+                AiAction.Reply(s.tone ?: Tone.FRIENDLY), s.replies.joinToString("\n"),
+            )
+            is AiAssistState.TextSummary -> AiContentReport(AiAction.SummarizeText(), s.text)
             is AiAssistState.Summary -> AiContentReport(AiAction.Summarize, s.summary.reportText())
             is AiAssistState.Done -> lastTransform?.let { AiContentReport(it, s.applied) }
             else -> null
         }?.takeIf { it.content.isNotBlank() } ?: return false
         scope.launch {
+            if (!editor.isAvailable()) return@launch
             try {
                 reportContent(report.copy(content = report.content.take(MAX_REPORT_LENGTH)))
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -411,16 +456,66 @@ class AiAssistController(
     /** Back to the chips after a result or an error. */
     fun dismissMessage() {
         val s = _state.value
+        if (s == AiAssistState.Chatting) onChatClosed()
         if (s is AiAssistState.Done || s is AiAssistState.Failed || s is AiAssistState.Suggestions ||
-            s is AiAssistState.Summary || s == AiAssistState.ChoosingReplyTone
+            s is AiAssistState.Summary || s is AiAssistState.TextSummary || s is AiAssistState.Submenu ||
+            s == AiAssistState.ChoosingReplyTone || s == AiAssistState.NoIssues || s == AiAssistState.Chatting
         ) {
             _state.value = AiAssistState.Ready
+        }
+    }
+
+    fun openMenu(menu: AiMenu) {
+        if (_state.value == AiAssistState.Ready) _state.value = AiAssistState.Submenu(menu)
+    }
+
+    fun openChat() {
+        if (_state.value != AiAssistState.Ready) return
+        if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
+        _state.value = AiAssistState.Chatting
+    }
+
+    private fun summarizeText(action: AiAction.SummarizeText) {
+        if (_state.value is AiAssistState.Loading || _state.value == AiAssistState.Chatting) return
+        if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
+        val input = copiedSummaryText()?.trim()?.takeIf { it.isNotEmpty() } ?: when (val read = editor.readSummaryText()) {
+            is FieldRead.Text -> read.text.trim()
+            FieldRead.TooLong -> return fail(AiFailure.SUMMARY_TOO_LONG)
+            FieldRead.Unreadable -> return fail(AiFailure.UNAVAILABLE)
+        }
+        when {
+            input.isEmpty() -> return fail(AiFailure.EMPTY_TEXT)
+            input.length > SUMMARIZE_MAX_LENGTH -> return fail(AiFailure.SUMMARY_TOO_LONG)
+        }
+        _state.value = AiAssistState.Loading(action)
+        job = scope.launch {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            _state.value = when (val result = backend.run(action, input)) {
+                is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
+                is ApiResult.Success -> if (result.value.isBlank()) {
+                    report(action, null)
+                    AiAssistState.Failed(AiFailure.SERVER)
+                } else {
+                    AiAssistState.TextSummary(result.value)
+                }
+            }
+        }
+    }
+
+    fun insertSummary() {
+        val summary = _state.value as? AiAssistState.TextSummary ?: return
+        _state.value = if (editor.isAvailable() && editor.insertAtCursor(summary.text)) {
+            AiAssistState.Closed
+        } else {
+            AiAssistState.Failed(AiFailure.UNAVAILABLE)
         }
     }
 
     fun run(action: AiAction) {
         if (action is AiAction.Reply) return requestReplies(action.tone)
         if (action is AiAction.Summarize) return requestSummary(lang = null)
+        if (action is AiAction.SummarizeText) return summarizeText(action)
+        if (action == AiAction.Chat) return openChat()
         if (_state.value is AiAssistState.Loading) return
         val original = when (val read = readField()) {
             is FieldRead.Text -> read.text
@@ -429,21 +524,25 @@ class AiAssistController(
         }
         val input = original.trim()
         when {
-            input.isEmpty() -> return fail(AiFailure.EMPTY_TEXT)
+            input.isEmpty() -> return fail(if (action is AiAction.Write) AiFailure.EMPTY_PROMPT else AiFailure.EMPTY_TEXT)
             input.length > MAX_TEXT_LENGTH -> return fail(AiFailure.TOO_LONG)
         }
         lastTransform = action
         _state.value = AiAssistState.Loading(action)
         job = scope.launch {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
             val result = backend.run(action, input)
             _state.value = when (result) {
                 is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
-                is ApiResult.Success -> apply(original, result.value)
+                is ApiResult.Success -> apply(action, original, result.value)
             }
         }
     }
 
-    /** Opens the reply tone chips. */
+    /** Ask for replies in the last explicitly used tone (friendly until one has been chosen). */
+    fun quickReply() = requestReplies(lastReplyTone ?: Tone.FRIENDLY)
+
+    /** Open the reply tone chips without sending a request. */
     fun startReply() {
         if (_state.value !is AiAssistState.Loading) _state.value = AiAssistState.ChoosingReplyTone
     }
@@ -452,10 +551,15 @@ class AiAssistController(
     fun requestReplies(tone: Tone) {
         if (_state.value is AiAssistState.Loading) return
         if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
+        lastReplyTone = tone
         val action = AiAction.Reply(tone)
         _state.value = AiAssistState.Loading(action, fromSuggestions = _state.value is AiAssistState.Suggestions)
         job = scope.launch {
-            _state.value = when (val outcome = capturer.capture()) {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            val outcome = capturer.capture()
+            // Capture can suspend; re-check eligibility before sending any conversation data.
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            _state.value = when (outcome) {
                 is ConversationCapturer.Outcome.NotFound -> noConversation(outcome.reasons.values)
                 is ConversationCapturer.Outcome.Found -> when (val result = backend.reply(outcome.conversation, tone)) {
                     is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(action))
@@ -464,7 +568,7 @@ class AiAssistController(
                             report(action, null)
                             AiAssistState.Failed(AiFailure.SERVER)
                         } else {
-                            AiAssistState.Suggestions(replies, result.value.stickerTags)
+                            AiAssistState.Suggestions(replies, result.value.stickerTags, tone)
                         }
                     }
                 }
@@ -478,7 +582,10 @@ class AiAssistController(
         if (!editor.isAvailable()) return fail(AiFailure.UNAVAILABLE)
         _state.value = AiAssistState.Loading(AiAction.Summarize)
         job = scope.launch {
-            _state.value = when (val outcome = capturer.capture()) {
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            val outcome = capturer.capture()
+            if (!editor.isAvailable()) return@launch fail(AiFailure.UNAVAILABLE)
+            _state.value = when (outcome) {
                 is ConversationCapturer.Outcome.NotFound -> noConversation(outcome.reasons.values)
                 is ConversationCapturer.Outcome.Found -> when (val result = backend.summarize(outcome.conversation, lang)) {
                     is ApiResult.Failure -> AiAssistState.Failed(result.error.reported(AiAction.Summarize))
@@ -519,6 +626,7 @@ class AiAssistController(
 
     /** Cancels any request and closes the chips (new field, keyboard hidden). */
     fun reset() {
+        onChatReset()
         job?.cancel()
         job = null
         cancelTranslation()
@@ -573,8 +681,13 @@ class AiAssistController(
         _state.value = s.copy(preview = preview)
     }
 
-    private fun apply(original: String, newText: String): AiAssistState {
-        if (editor.readAllText() != FieldRead.Text(original)) return AiAssistState.Failed(AiFailure.TEXT_CHANGED)
+    private fun apply(action: AiAction, original: String, newText: String): AiAssistState {
+        if (readField() != FieldRead.Text(original)) return AiAssistState.Failed(AiFailure.TEXT_CHANGED)
+        if (newText.isBlank()) {
+            report(action, null)
+            return AiAssistState.Failed(AiFailure.SERVER)
+        }
+        if (action == AiAction.Correct && newText.trim() == original.trim()) return AiAssistState.NoIssues
         return if (editor.replaceAllText(newText)) {
             AiAssistState.Done(original, applied = newText)
         } else {
@@ -599,10 +712,10 @@ class AiAssistController(
         _state.value = AiAssistState.Failed(reason)
     }
 
-    /** [toFailure], after telling [onBackendFailure]. */
+    /** [toAiFailure], after telling [onBackendFailure]. */
     private fun ApiError.reported(action: AiAction): AiFailure {
         report(action, this)
-        return toFailure()
+        return toAiFailure()
     }
 
     private fun report(action: AiAction, error: ApiError?) {
@@ -613,17 +726,10 @@ class AiAssistController(
         }
     }
 
-    private fun ApiError.toFailure(): AiFailure = when (this) {
-        is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
-        is ApiError.QuotaExceeded -> AiFailure.QUOTA
-        is ApiError.InsufficientBalance -> AiFailure.INSUFFICIENT_BALANCE
-        is ApiError.Network -> if (cause is InterruptedIOException) AiFailure.TIMEOUT else AiFailure.NETWORK
-        else -> AiFailure.SERVER
-    }
-
     companion object {
         /** `@MaxLength(2000)` on the backend's rewrite, correct and translate DTOs. */
         const val MAX_TEXT_LENGTH = 2000
+        const val SUMMARIZE_MAX_LENGTH = 8000
 
         /** `@MaxLength(4000)` on the backend's report DTO. */
         const val MAX_REPORT_LENGTH = 4000
@@ -631,6 +737,14 @@ class AiAssistController(
         /** Pause in typing before live translation calls the backend (each call counts against the quota). */
         const val TRANSLATE_DEBOUNCE_MS = 700L
     }
+}
+
+internal fun ApiError.toAiFailure(): AiFailure = when (this) {
+    is ApiError.Unauthorized -> AiFailure.NOT_SIGNED_IN
+    is ApiError.QuotaExceeded -> AiFailure.QUOTA
+    is ApiError.InsufficientBalance -> AiFailure.INSUFFICIENT_BALANCE
+    is ApiError.Network -> if (cause is InterruptedIOException) AiFailure.TIMEOUT else AiFailure.NETWORK
+    else -> AiFailure.SERVER
 }
 
 /** AI output the user reported; [action] says which feature produced it. */

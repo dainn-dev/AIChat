@@ -1,3 +1,8 @@
+import {
+  TestAccessTokenModule,
+  TEST_SESSION_ID,
+  TEST_USER_IDS,
+} from './support/test-access-token.module';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -50,6 +55,7 @@ describe('Extension contract (e2e, no DB)', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
         JwtModule.register({ global: true }),
+        TestAccessTokenModule,
       ],
       controllers: [ExtensionController, LiveController],
       providers: [
@@ -76,12 +82,15 @@ describe('Extension contract (e2e, no DB)', () => {
       .get(ConfigService)
       .getOrThrow<AuthConfig>('auth');
     for (const tier of ['free', 'plus', 'pro']) {
-      tokens[tier] = await app
-        .get(JwtService)
-        .signAsync(
-          { sub: `user-${tier}`, email: 'a@b.com', tier },
-          { secret: jwtAccessSecret, expiresIn: '5m' },
-        );
+      tokens[tier] = await app.get(JwtService).signAsync(
+        {
+          sub: TEST_USER_IDS[tier],
+          sid: TEST_SESSION_ID,
+          email: 'a@b.com',
+          tier,
+        },
+        { secret: jwtAccessSecret, expiresIn: '5m' },
+      );
     }
   });
 
@@ -146,7 +155,7 @@ describe('Extension contract (e2e, no DB)', () => {
       // Auto-translate uses the translate-message price: 20₫ + 7₫ per 100 chars.
       expect(usage.meter).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: 'user-free',
+          userId: TEST_USER_IDS.free,
           tier: 'free',
           charge: expect.objectContaining({
             sku: Sku.TranslateMessage,
@@ -216,7 +225,7 @@ describe('Extension contract (e2e, no DB)', () => {
       );
       expect(usage.meter).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: 'user-free',
+          userId: TEST_USER_IDS.free,
           tier: 'free',
           charge: expect.objectContaining({
             sku: Sku.LiveSubtitleLine,
@@ -279,7 +288,7 @@ describe('Extension contract (e2e, no DB)', () => {
       // Priced by the characters sent: 40₫ + 8₫ per started 1,000.
       expect(usage.meter).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: 'user-free',
+          userId: TEST_USER_IDS.free,
           tier: 'free',
           charge: expect.objectContaining({
             sku: Sku.LiveHints,
@@ -319,7 +328,7 @@ describe('Extension contract (e2e, no DB)', () => {
       expect(res.body.text).toBe('Slide: Roadmap');
       expect(usage.meter).toHaveBeenCalledWith(
         expect.objectContaining({
-          userId: 'user-free',
+          userId: TEST_USER_IDS.free,
           tier: 'free',
           charge: expect.objectContaining({
             sku: Sku.LiveVision,

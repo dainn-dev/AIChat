@@ -50,6 +50,7 @@ enum class AiActionKind(val wire: String) {
     WRITE("write"),
     CORRECT("correct"),
     TRANSLATE("translate"),
+    CHAT("chat"),
 }
 
 enum class AiErrorKind(val wire: String) {

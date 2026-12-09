@@ -1,7 +1,63 @@
-import { expect, it } from 'vitest';
-import { shouldTranslate } from '../core/auto-translate';
+// @vitest-environment happy-dom
+import { expect, it, vi } from 'vitest';
+import type { SiteAdapter } from '../adapters/types';
+import { IDLE_MS, shouldTranslate } from '../core/auto-translate';
 import { dispatchPopup } from '../core/messages';
 import type { Settings } from '../core/content-api';
+import { startAutoTranslate } from '../ui/auto-translate';
+import { askAi, getSettings } from '../ui/client';
+
+vi.mock('../ui/client', () => ({
+  askAi: vi.fn(),
+  getSettings: vi.fn(),
+  messageOf: vi.fn(),
+}));
+
+it.each(['input', 'compositionend'])('only trusted %s events schedule a translation', async (type) => {
+  vi.useFakeTimers();
+  vi.mocked(getSettings).mockResolvedValue({
+    targetLang: 'vi', draftLang: 'en', autoTranslate: true, consent: true,
+  });
+  vi.mocked(askAi).mockResolvedValue({ texts: [] });
+
+  const composer = document.createElement('div');
+  composer.contentEditable = 'true';
+  composer.textContent = 'xin chào';
+  document.body.append(composer);
+  const adapter: SiteAdapter = {
+    composers: () => [composer],
+    chatKey: () => 'chat',
+    messageElements: () => [],
+    textOf: () => '',
+    senderOf: () => null,
+    mount: () => {},
+  };
+  const stop = startAutoTranslate(adapter, vi.fn());
+  const makeEvent = () => type === 'input'
+    ? new InputEvent('input', { bubbles: true })
+    : new CompositionEvent('compositionend', { bubbles: true });
+
+  try {
+    composer.dispatchEvent(makeEvent());
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(askAi).not.toHaveBeenCalled();
+    expect(getSettings).not.toHaveBeenCalled();
+
+    // Happy DOM cannot generate native input; emulate the browser's trusted flag.
+    const trusted = makeEvent();
+    Object.defineProperty(trusted, 'isTrusted', { value: true });
+    composer.dispatchEvent(trusted);
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    expect(askAi).toHaveBeenCalledExactlyOnceWith({
+      type: 'ai.draft', text: 'xin chào', action: 'translate', lang: 'en', auto: true,
+    });
+  } finally {
+    stop();
+    composer.remove();
+    vi.clearAllMocks();
+    vi.useRealTimers();
+  }
+});
 
 it.each([
   ['xin chào', undefined, true],

@@ -1,3 +1,8 @@
+import {
+  TestAccessTokenModule,
+  TEST_SESSION_ID,
+  TEST_USER_ID,
+} from './support/test-access-token.module';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -31,6 +36,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
       imports: [
         ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
         JwtModule.register({ global: true }),
+        TestAccessTokenModule,
       ],
       controllers: [KeyboardController],
       providers: [{ provide: KeyboardService, useValue: keyboard }],
@@ -50,12 +56,15 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
     const { jwtAccessSecret } = app
       .get(ConfigService)
       .getOrThrow<AuthConfig>('auth');
-    const token = await app
-      .get(JwtService)
-      .signAsync(
-        { sub: 'user-1', email: 'a@b.com', tier: 'free' },
-        { secret: jwtAccessSecret, expiresIn: '5m' },
-      );
+    const token = await app.get(JwtService).signAsync(
+      {
+        sub: TEST_USER_ID,
+        sid: TEST_SESSION_ID,
+        email: 'a@b.com',
+        tier: 'free',
+      },
+      { secret: jwtAccessSecret, expiresIn: '5m' },
+    );
     auth = { Authorization: `Bearer ${token}` };
   });
 
@@ -80,7 +89,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
         .expect(200);
       expect(res.body.text).toBe('hello');
       const [user, dto] = keyboard.proofread.mock.calls[0];
-      expect(user.sub).toBe('user-1');
+      expect(user.sub).toBe(TEST_USER_ID);
       expect(dto).toEqual({ text: 'helo' });
     });
 
@@ -128,7 +137,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
         .expect(200);
       expect(res.body.text).toBe('- hi');
       const [user, dto] = keyboard.summarize.mock.calls[0];
-      expect(user.sub).toBe('user-1');
+      expect(user.sub).toBe(TEST_USER_ID);
       expect(dto).toEqual({ text, lang: 'vi' });
     });
 
@@ -180,7 +189,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
         .expect(200);
       expect(res.body.text).toBe('composed');
       const [user, dto] = keyboard.compose.mock.calls[0];
-      expect(user.sub).toBe('user-1');
+      expect(user.sub).toBe(TEST_USER_ID);
       expect(dto).toEqual({
         instruction: 'thank my landlord',
         tone: 'Formal',
@@ -256,7 +265,7 @@ describe('Keyboard writing tools contract (e2e, no DB)', () => {
       const res = await post({ messages, lang: 'vi' }).expect(200);
       expect(res.body.text).toBe('answer');
       const [user, dto] = keyboard.chat.mock.calls[0];
-      expect(user.sub).toBe('user-1');
+      expect(user.sub).toBe(TEST_USER_ID);
       expect(dto).toEqual({ messages, lang: 'vi' });
     });
 

@@ -9,7 +9,9 @@ button:focus-visible { outline: 2px solid #4a7dff; }
 .icon { display: inline-flex; vertical-align: middle; margin: 0 4px; padding: 2px; user-select: none; border-color: transparent; background: transparent; color: light-dark(#5f6368, #b5b8bd); }
 .icon:hover { color: light-dark(#2451c7, #9db8ff); background: #8883; }
 .round { border-radius: 50%; padding: 6px; background: #2451c7; color: #fff; border: 0; display: flex; box-shadow: 0 1px 4px #0005; }
-.result { display: block; margin: 2px 0 4px; padding: 4px 8px; border-left: 3px solid #4a7dff; white-space: pre-wrap; overflow-wrap: anywhere; color: light-dark(#1f1f1f, #e8e8e8); }
+/* Use a matched background and text pair even when the chat theme differs from the OS. */
+.result { display: block; margin: 2px 0 4px; padding: 6px 9px; border-left: 3px solid light-dark(#2451c7, #9db8ff); border-radius: 0 7px 7px 0; white-space: pre-wrap; overflow-wrap: anywhere; background: light-dark(#eef2fd, #26304a); color: light-dark(#18213a, #f1f4ff); }
+@media (forced-colors: active) { .result { border: 1px solid CanvasText; border-left-width: 3px; background: Canvas; color: CanvasText; } }
 .error { color: light-dark(#b3261e, #ff8a80); margin: 4px 0; }
 .panel { --line: light-dark(#e3e5ea, #3a3c42); --soft: light-dark(#f3f5f9, #2a2c31); --accent: light-dark(#2451c7, #9db8ff); position: absolute; right: 0; bottom: 40px; width: 290px; font-size: 11.5px; max-width: calc(100vw - 24px); max-height: min(70vh, max(160px, calc(var(--room, 100vh) - 16px))); overflow: auto; border-radius: 12px; border: 1px solid var(--line); background: light-dark(#fff, #1e1f22); color: light-dark(#1f1f1f, #e8e8e8); box-shadow: 0 8px 32px #0006; }
 .head { position: sticky; top: 0; z-index: 1; background: light-dark(#fff, #1e1f22); display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-bottom: 1px solid var(--line); }

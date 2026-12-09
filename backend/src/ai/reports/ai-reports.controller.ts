@@ -37,6 +37,7 @@ export enum ReportAction {
   Write = 'write',
   Correct = 'correct',
   Translate = 'translate',
+  Chat = 'chat',
 }
 
 export enum ReportReason {

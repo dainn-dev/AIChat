@@ -57,6 +57,7 @@ export enum TelemetryAiAction {
   Write = 'write',
   Correct = 'correct',
   Translate = 'translate',
+  Chat = 'chat',
 }
 
 export enum TelemetryAiError {

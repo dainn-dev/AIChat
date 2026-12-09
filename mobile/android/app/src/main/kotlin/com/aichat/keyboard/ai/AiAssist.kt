@@ -14,10 +14,13 @@ import com.aichat.keyboard.core.network.error.ApiResult
 import com.aichat.keyboard.core.network.error.errorOrNull
 import com.aichat.keyboard.core.network.error.map
 import com.aichat.keyboard.core.network.model.AiContentReportRequest
+import com.aichat.keyboard.core.network.model.KeyboardChatMessage
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
 import com.aichat.keyboard.core.network.model.KeyboardCorrectRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
 import com.aichat.keyboard.core.network.model.KeyboardSummarizeRequest
+import com.aichat.keyboard.core.network.model.KeyboardTextSummarizeRequest
 import com.aichat.keyboard.core.network.model.KeyboardWriteRequest
 import com.aichat.keyboard.core.network.model.OutputLang
 import com.aichat.keyboard.core.network.model.Tone
@@ -32,8 +35,6 @@ import com.aichat.keyboard.telemetry.AiChatTelemetry
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.ime.editor.EditorInstance
-import dev.patrickgold.florisboard.ime.keyboard.KeyboardManager
-import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.keyboardManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,29 @@ object AiAssist {
             controller ?: create(context.applicationContext).also { controller = it }
         }
 
+    @Volatile
+    private var chatController: AiChatController? = null
+
+    internal fun chat(context: Context): AiChatController =
+        chatController ?: synchronized(this) {
+            chatController ?: createChat(context.applicationContext).also { chatController = it }
+        }
+
+    private fun createChat(appContext: Context): AiChatController {
+        val editorInstance by appContext.editorInstance()
+        val keyboardManager by appContext.keyboardManager()
+        val client = AiChat.client(appContext)
+        val isIncognito = { keyboardManager.activeState.isIncognitoMode }
+        return AiChatController(
+            backend = AiChatTextBackend(client, isIncognito),
+            editor = ImeAiEditorPort(editorInstance),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            isIncognito = isIncognito,
+            onBackendFailure = { AiChatTelemetry.onAiFailure(AiAction.Chat, it) },
+            reportContent = { text -> client.reportAiContent(AiContentReportRequest("keyboard", "chat", text)) },
+        )
+    }
+
     /** New field or keyboard closed: a result must never land in a different field. */
     fun onFieldChanged() {
         controller?.reset()
@@ -67,7 +91,7 @@ object AiAssist {
                 // Incognito keyboard (private fields / incognito mode): the backend must not store the chat.
                 isIncognito = { keyboardManager.activeState.isIncognitoMode },
             ),
-            editor = ImeAiEditorPort(editorInstance, keyboardManager),
+            editor = ImeAiEditorPort(editorInstance),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             // Order matters: the first provider that finds the chat wins.
             capturer = ConversationCapturer(
@@ -87,6 +111,9 @@ object AiAssist {
             copiedText = {
                 (clipboard.capture() as? CaptureResult.Captured)?.conversation?.messages?.firstOrNull()?.content
             },
+            copiedSummaryText = { clipboard.fullCopiedText(AiAssistController.SUMMARIZE_MAX_LENGTH) },
+            onChatClosed = { chatController?.onClosed() },
+            onChatReset = { chatController?.clear() },
         )
     }
 }
@@ -94,8 +121,9 @@ object AiAssist {
 /** The `action` id of `POST /v1/ai/reports`. */
 internal fun AiAction.reportId(): String = when (this) {
     is AiAction.Reply -> "reply"
-    AiAction.Summarize -> "summarize"
-    is AiAction.Rewrite -> "rewrite"
+    AiAction.Summarize, is AiAction.SummarizeText -> "summarize"
+    is AiAction.Rewrite, is AiAction.Rephrase -> "rewrite"
+    AiAction.Chat -> "chat"
     is AiAction.Write -> "write"
     AiAction.Correct -> "correct"
     is AiAction.Translate -> "translate"
@@ -105,7 +133,7 @@ internal fun AiAction.reportId(): String = when (this) {
 internal class AiChatTextBackend(
     private val client: AiChatClient,
     private val isIncognito: () -> Boolean,
-) : AiTextBackend {
+) : AiTextBackend, AiChatBackend {
     override suspend fun reply(conversation: CapturedConversation, tone: Tone): ApiResult<ReplySuggestions> {
         val request = KeyboardReplyRequest(
             conversation = conversation.messages,
@@ -148,17 +176,22 @@ internal class AiChatTextBackend(
         val result = when (action) {
             // `lang` omitted: the backend answers in the language of the text.
             is AiAction.Rewrite -> client.rewrite(KeyboardRewriteRequest(text = text, tone = action.tone)).map { it.text }
+            is AiAction.Rephrase -> client.rewrite(KeyboardRewriteRequest(text = text, mode = action.mode)).map { it.text }
+            is AiAction.SummarizeText -> client.summarizeText(KeyboardTextSummarizeRequest(text, action.lang)).map { it.text }
             is AiAction.Write -> client.write(KeyboardWriteRequest(instruction = text, lang = action.lang)).map { it.text }
             AiAction.Correct -> client.correct(KeyboardCorrectRequest(text = text)).map { it.text }
             is AiAction.Translate ->
                 client.translate(KeyboardTranslateRequest(text = text, targetLang = action.targetLang)).map { it.text }
             // Replies go through reply(); the controller never routes them here.
             is AiAction.Reply -> error("Reply is not a text transform")
-            AiAction.Summarize -> error("Summarize is not a text transform")
+            AiAction.Summarize, AiAction.Chat -> error("Action has a separate backend method")
         }
         result.errorOrNull()?.let { Log.w(TAG, "${action::class.simpleName} failed: ${it.logSummary()}") }
         return result
     }
+
+    override suspend fun chat(turns: List<KeyboardChatMessage>): ApiResult<String> =
+        client.chat(KeyboardChatRequest(messages = turns)).map { it.text }
 
     /**
      * Error class and HTTP status only. The server's message and validation fields can echo request content, and
@@ -191,29 +224,29 @@ internal class AiChatTextBackend(
  */
 internal class ImeAiEditorPort(
     private val editorInstance: EditorInstance,
-    private val keyboardManager: KeyboardManager,
 ) : AiEditorPort {
-    override fun isAvailable(): Boolean =
-        FlorisImeService.currentInputConnection() != null &&
-            !editorInstance.activeInfo.isRawInputEditor &&
-            keyboardManager.activeState.keyVariation != KeyVariation.PASSWORD
+    override fun isAvailable(): Boolean = FlorisImeService.currentKeyboardAiInputConnection() != null
 
-    override fun readAllText(): FieldRead {
-        val ic = FlorisImeService.currentInputConnection() ?: return FieldRead.Unreadable
+    override fun readAllText(): FieldRead = readText(READ_LIMIT)
+
+    override fun readSummaryText(): FieldRead = readText(AiAssistController.SUMMARIZE_MAX_LENGTH + 1)
+
+    private fun readText(limit: Int): FieldRead {
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return FieldRead.Unreadable
         editorInstance.viInput.finishWord()
         ic.finishComposingText()
-        val snapshot = ic.snapshot() ?: return FieldRead.Unreadable
+        val snapshot = ic.snapshot(limit) ?: return FieldRead.Unreadable
         return if (snapshot.isTruncated) FieldRead.TooLong else FieldRead.Text(snapshot.text)
     }
 
     override fun peekAllText(): FieldRead {
-        val ic = FlorisImeService.currentInputConnection() ?: return FieldRead.Unreadable
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return FieldRead.Unreadable
         val snapshot = ic.snapshot() ?: return FieldRead.Unreadable
         return if (snapshot.isTruncated) FieldRead.TooLong else FieldRead.Text(snapshot.text)
     }
 
     override fun replaceAllText(text: String): Boolean {
-        val ic = FlorisImeService.currentInputConnection() ?: return false
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return false
         editorInstance.viInput.reset()
         ic.beginBatchEdit()
         try {
@@ -229,21 +262,29 @@ internal class ImeAiEditorPort(
         }
     }
 
-    private class Snapshot(val before: String, val selected: String, val after: String) {
+    override fun insertAtCursor(text: String): Boolean {
+        val ic = FlorisImeService.currentKeyboardAiInputConnection() ?: return false
+        editorInstance.viInput.finishWord()
+        ic.finishComposingText()
+        return ic.commitText(text, 1)
+    }
+
+    private class Snapshot(val before: String, val selected: String, val after: String, val limit: Int) {
         val text: String get() = before + selected + after
 
         /** A side read up to the cap may continue past it. */
-        val isTruncated: Boolean get() = before.length >= READ_LIMIT || after.length >= READ_LIMIT
+        val isTruncated: Boolean get() = before.length >= limit || after.length >= limit
     }
 
-    private fun InputConnection.snapshot(): Snapshot? {
-        val before = getTextBeforeCursor(READ_LIMIT, 0)
-        val after = getTextAfterCursor(READ_LIMIT, 0)
+    private fun InputConnection.snapshot(limit: Int = READ_LIMIT): Snapshot? {
+        val before = getTextBeforeCursor(limit, 0)
+        val after = getTextAfterCursor(limit, 0)
         if (before == null && after == null) return null
         return Snapshot(
             before = before?.toString().orEmpty(),
             selected = getSelectedText(0)?.toString().orEmpty(),
             after = after?.toString().orEmpty(),
+            limit = limit,
         )
     }
 

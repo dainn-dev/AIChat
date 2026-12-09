@@ -80,6 +80,18 @@ class EnvironmentVariables {
   @IsOptional()
   DATABASE_NAME?: string;
 
+  @IsString()
+  @IsOptional()
+  DATABASE_SSL?: string;
+
+  @IsString()
+  @IsOptional()
+  DATABASE_SSL_CA?: string;
+
+  @IsString()
+  @IsOptional()
+  DATABASE_SSL_REJECT_UNAUTHORIZED_OVERRIDE?: string;
+
   // ── Auth ────────────────────────────────────────────────────────────
   // Optional in dev/test (a default secret is used so the app still boots);
   // set a strong, unique JWT_ACCESS_SECRET in production.
@@ -197,6 +209,18 @@ export function validateEnv(config: Record<string, unknown>) {
     if (!portalUrl.startsWith('https://')) {
       messages.push('PORTAL_URL: must use https in production');
     }
+  }
+
+  if (
+    ['1', 'true', 'yes', 'on'].includes(
+      String(
+        config.DATABASE_SSL_REJECT_UNAUTHORIZED_OVERRIDE ?? '',
+      ).toLowerCase(),
+    )
+  ) {
+    messages.push(
+      'DATABASE_SSL_REJECT_UNAUTHORIZED_OVERRIDE: is unsupported (Postgres TLS always verifies the certificate)',
+    );
   }
 
   if (messages.length > 0) {

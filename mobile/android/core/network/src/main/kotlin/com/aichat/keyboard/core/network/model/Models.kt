@@ -311,13 +311,21 @@ internal object LenientStringListSerializer : KSerializer<List<String>> {
     override fun serialize(encoder: Encoder, value: List<String>) = delegate.serialize(encoder, value)
 }
 
-/** `POST /v1/keyboard/rewrite`. */
+/** `POST /v1/keyboard/rewrite`. With neither [tone] nor [mode], the backend improves the draft. */
 @Serializable
 data class KeyboardRewriteRequest(
     val text: String,
-    val tone: Tone,
+    val tone: Tone? = null,
     val lang: OutputLang? = null,
+    val mode: RewriteMode? = null,
 )
+
+@Serializable
+enum class RewriteMode {
+    @SerialName("improve") IMPROVE,
+    @SerialName("shorten") SHORTEN,
+    @SerialName("expand") EXPAND,
+}
 
 /** `POST /v1/keyboard/translate`. */
 @Serializable
@@ -362,7 +370,7 @@ data class RedFlag(
     val message: String,
 )
 
-/** Response of summarize. */
+/** Response of a conversation summary. */
 @Serializable
 data class KeyboardSummaryResponse(
     val summary: String,
@@ -374,7 +382,35 @@ data class KeyboardSummaryResponse(
     val usage: Usage,
 )
 
-/** Response of rewrite and translate. */
+/** `POST /v1/keyboard/summarize` for a single block of text, not a conversation. */
+@Serializable
+data class KeyboardTextSummarizeRequest(
+    /** 1-8000 chars. */
+    val text: String,
+    /** Omitted: the text's own language. */
+    val lang: OutputLang? = null,
+)
+
+@Serializable
+enum class ChatRole {
+    @SerialName("user") USER,
+    @SerialName("assistant") ASSISTANT,
+}
+
+@Serializable
+data class KeyboardChatMessage(
+    val role: ChatRole,
+    val content: String,
+)
+
+/** `POST /v1/keyboard/chat`. Stateless: send 1-12 turns, oldest first, ending with a user turn. */
+@Serializable
+data class KeyboardChatRequest(
+    val messages: List<KeyboardChatMessage>,
+    val lang: OutputLang? = null,
+)
+
+/** Response of rewrite, translate, write, correct, text summarization, and assistant chat. */
 @Serializable
 data class KeyboardTextResponse(
     val text: String,

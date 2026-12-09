@@ -53,7 +53,7 @@ Auth: `Authorization: Bearer <access_token>`. Signed out, the app does not send.
 | `app` (capture) | `messenger` \| `zalo` \| `whatsapp` \| `gmail` \| `google_chat` \| `other` \| `unknown` (nothing read) |
 | `result` (capture) | `found` \| `nothing_found` \| `unsupported_app` \| `not_enabled` \| `not_connected` \| `failed` |
 | `messages` (capture) | optional, 0-1000, only with `found` |
-| `action` (ai_error) | `reply` \| `summarize` \| `rewrite` \| `write` \| `correct` \| `translate` |
+| `action` (ai_error) | `reply` \| `summarize` \| `rewrite` \| `write` \| `correct` \| `translate` \| `chat` |
 | `error` (ai_error) | `network` \| `timeout` \| `unauthorized` \| `quota` \| `spend_cap` \| `validation` \| `upstream` \| `empty` \| `unknown` |
 | `status` (ai_error) | optional HTTP status 100-599 |
 | `exceptions` (crash) | 1-5 JVM class names, outermost first |

@@ -21,6 +21,9 @@ export function initSentry(
     dsn: cfg.sentryDsn,
     environment,
     tracesSampleRate: cfg.sentryTracesSampleRate,
+    // Sentry vendors PostgreSQL instrumentation that adds db.user to spans.
+    integrations: (defaults) =>
+      defaults.filter(({ name }) => name !== 'Postgres'),
   });
   logger.log(`Sentry initialized (env=${environment}).`);
 }

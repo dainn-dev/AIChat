@@ -42,7 +42,21 @@ They are written into `lib/config.js` and the bundle, and set the manifest's
 
 The portal needs the extension id in `NEXT_PUBLIC_EXTENSION_IDS`. An unpacked
 build gets an id from its folder path, so it changes from machine to machine
-unless the manifest has a `key`.
+unless the manifest has a `key`. Set `WXT_EXTENSION_KEY` at build time to pin it:
+
+```bash
+# once: create a key pair (keep the .pem private, never commit it)
+openssl genrsa 2048 | openssl pkcs8 -topk8 -nocrypt -out chippi-extension.pem
+# public key (base64 DER) -> WXT_EXTENSION_KEY
+openssl rsa -in chippi-extension.pem -pubout -outform DER | openssl base64 -A
+# resulting extension id -> NEXT_PUBLIC_EXTENSION_IDS
+openssl rsa -in chippi-extension.pem -pubout -outform DER | sha256sum | head -c32 | tr '0-9a-f' 'a-p'
+
+WXT_EXTENSION_KEY='<base64 public key>' npm run build
+```
+
+A PEM public key is accepted too. Do not set it for Chrome Web Store uploads:
+the store assigns its own id (list both ids in `NEXT_PUBLIC_EXTENSION_IDS`).
 
 ### Chat-page requests
 

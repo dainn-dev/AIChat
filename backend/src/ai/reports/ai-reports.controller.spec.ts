@@ -19,7 +19,12 @@ describe('AiReportsController', () => {
 
     await expect(
       controller.create(
-        { sub: 'user-1', email: 'person@example.com', tier: Tier.Free },
+        {
+          sub: 'user-1',
+          sid: 'session-1',
+          email: 'person@example.com',
+          tier: Tier.Free,
+        },
         {
           surface: ReportSurface.Keyboard,
           action: ReportAction.Reply,
@@ -51,7 +56,12 @@ describe('AiReportsController', () => {
     );
 
     await controller.create(
-      { sub: 'user-1', email: 'person@example.com', tier: Tier.Free },
+      {
+        sub: 'user-1',
+        sid: 'session-1',
+        email: 'person@example.com',
+        tier: Tier.Free,
+      },
       {
         surface: ReportSurface.Extension,
         action: ReportAction.Translate,

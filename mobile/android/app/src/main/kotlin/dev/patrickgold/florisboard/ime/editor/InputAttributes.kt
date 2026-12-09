@@ -88,10 +88,20 @@ value class InputAttributes private constructor(val raw: Int) {
     val flagTextNoSuggestions: Boolean
         get() = type == Type.TEXT && (raw and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0)
 
-
+    internal val isPassword: Boolean
+        get() = when (variation) {
+            Variation.PASSWORD, Variation.VISIBLE_PASSWORD, Variation.WEB_PASSWORD -> true
+            else -> false
+        }
 
     companion object {
         fun wrap(inputType: Int) = InputAttributes(inputType)
+
+        /** AI eligibility comes from the current EditorInfo, not the keyboard layout (PINs use a numeric layout). */
+        internal fun allowsKeyboardAi(inputType: Int?): Boolean {
+            val attributes = wrap(inputType ?: return false)
+            return attributes.type != Type.NULL && !attributes.isPassword
+        }
     }
 
     enum class Type(private val value: Int) {

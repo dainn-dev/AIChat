@@ -33,45 +33,48 @@ describe('AI content reports (e2e)', () => {
     await app?.close();
   });
 
-  it('stores a report of AI output for review', async () => {
-    const signup = await http()
-      .post('/auth/signup')
-      .send({
-        email: `report-${Date.now()}@example.com`,
-        password: 'password123',
-      });
-    const token = signup.body.access_token;
+  it.each(['reply', 'chat'])(
+    'stores a report of %s output for review',
+    async (action) => {
+      const signup = await http()
+        .post('/auth/signup')
+        .send({
+          email: `report-${action}-${Date.now()}@example.com`,
+          password: 'password123',
+        });
+      const token = signup.body.access_token;
 
-    const res = await http()
-      .post('/v1/ai/reports')
-      .set({ Authorization: `Bearer ${token}` })
-      .send({
-        surface: 'keyboard',
-        action: 'reply',
-        content: 'a bad suggestion',
-      });
-    expect(res.status).toBe(202);
+      const res = await http()
+        .post('/v1/ai/reports')
+        .set({ Authorization: `Bearer ${token}` })
+        .send({
+          surface: 'keyboard',
+          action,
+          content: 'a bad suggestion',
+        });
+      expect(res.status).toBe(202);
 
-    const rows = await db.query(
-      `SELECT surface, action, reason, content, reviewed_at FROM ai_content_reports WHERE id = $1`,
-      [res.body.id],
-    );
-    expect(rows).toEqual([
-      {
-        surface: 'keyboard',
-        action: 'reply',
-        reason: 'inappropriate',
-        content: 'a bad suggestion',
-        reviewed_at: null,
-      },
-    ]);
+      const rows = await db.query(
+        `SELECT surface, action, reason, content, reviewed_at FROM ai_content_reports WHERE id = $1`,
+        [res.body.id],
+      );
+      expect(rows).toEqual([
+        {
+          surface: 'keyboard',
+          action,
+          reason: 'inappropriate',
+          content: 'a bad suggestion',
+          reviewed_at: null,
+        },
+      ]);
 
-    const bad = await http()
-      .post('/v1/ai/reports')
-      .set({ Authorization: `Bearer ${token}` })
-      .send({ surface: 'keyboard', action: 'reply', content: '' });
-    expect(bad.status).toBe(400);
-  });
+      const bad = await http()
+        .post('/v1/ai/reports')
+        .set({ Authorization: `Bearer ${token}` })
+        .send({ surface: 'keyboard', action: 'reply', content: '' });
+      expect(bad.status).toBe(400);
+    },
+  );
 
   it('requires authentication', async () => {
     const res = await http()

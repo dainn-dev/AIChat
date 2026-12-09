@@ -1,11 +1,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import WebSocket, { RawData } from 'ws';
+import { AccessTokenService } from '../auth/access-token.service';
 import { AuthenticatedUser } from '../auth/jwt-payload';
-import { AuthConfig, SttConfig } from '../config/configuration';
+import { SttConfig } from '../config/configuration';
 import { LiveService } from '../live/live.service';
 import { InsufficientBalanceException } from '../wallet/exceptions/insufficient-balance.exception';
 import { UsageService } from '../usage/usage.service';
@@ -38,7 +38,7 @@ export class SttRelayService {
   private readonly sessions = new Set<SttSession>();
 
   constructor(
-    private readonly jwt: JwtService,
+    private readonly accessTokens: AccessTokenService,
     private readonly config: ConfigService,
     private readonly usage: UsageService,
     private readonly live: LiveService,
@@ -60,14 +60,7 @@ export class SttRelayService {
   // ── used by SttSession ────────────────────────────────────
 
   async authenticate(dto: SttStartDto): Promise<AuthenticatedUser | null> {
-    const { jwtAccessSecret } = this.config.getOrThrow<AuthConfig>('auth');
-    try {
-      return await this.jwt.verifyAsync<AuthenticatedUser>(dto.token, {
-        secret: jwtAccessSecret,
-      });
-    } catch {
-      return null;
-    }
+    return this.accessTokens.authenticate(dto.token);
   }
 
   acquire(userId: string): boolean {
@@ -230,7 +223,13 @@ export class SttSession {
         `Invalid start message: ${fields}.`,
       );
     }
-    const user = await this.relay.authenticate(dto);
+    let user: AuthenticatedUser | null;
+    try {
+      user = await this.relay.authenticate(dto);
+    } catch (err) {
+      this.relay.log('Speech session authentication failed', err);
+      return this.fail(SttClose.Unavailable, 'STT_UNAVAILABLE', unavailable);
+    }
     if (!user) {
       return this.fail(
         SttClose.Unauthorized,

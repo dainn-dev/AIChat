@@ -16,6 +16,18 @@ optional `client` field: `web`, `extension` or `mobile`. It is stored on the
 refresh session so the portal can list it, and `/auth/refresh` keeps it.
 Sessions created before this release have `client: null`.
 
+Access tokens are bound to the issuing session. Refresh rotates the refresh
+credential in place without changing the session ID. Use the latest refresh
+token for logout; stale and unknown refresh tokens still return `204` without
+revoking a session. Logout and explicit session revocation reject subsequent
+requests from that session, including requests with access tokens issued before
+its last refresh. Password changes and resets revoke all prior sessions.
+
+On rollout, access tokens issued before session binding are rejected. Clients
+can obtain a new access token with a valid refresh token or sign in again.
+Speech WebSocket sessions check revocation on `start`; an already open stream
+and HTTP requests already authorized are not interrupted.
+
 `PublicUser` (returned by `/auth/*` and `GET /me`) gained these fields:
 
 | Field | Meaning |

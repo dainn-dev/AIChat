@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aichat.keyboard.capture.ChatCaptureLauncher
 import com.aichat.keyboard.core.network.model.OutputLang
+import com.aichat.keyboard.core.network.model.RewriteMode
 import com.aichat.keyboard.core.network.model.Tone
 import com.aichat.keyboard.sticker.StickerTag
 import com.aichat.keyboard.sticker.suggest.AiReplyStickerSuggestions
@@ -54,18 +55,20 @@ import org.florisboard.lib.snygg.ui.SnyggIcon
 import org.florisboard.lib.snygg.ui.SnyggIconButton
 import org.florisboard.lib.snygg.ui.SnyggRow
 
-/**
- * The chips shown when the AI button is open, after the "Suggest replies" chip, in display order. Translation is
- * not here: it has its own key in the bottom bar (live translate, AiTranslatePanel).
- */
-private val AiChips: List<Pair<AiAction, Int>> = listOf(
-    AiAction.Correct to R.string.aichat__ai__correct,
+/** Translation remains on the dedicated bottom-bar key. */
+private val ToneMenuChips: List<Pair<AiAction, Int>> = listOf(
     AiAction.Rewrite(Tone.FLIRTY) to R.string.aichat__ai__rewrite_flirty,
     AiAction.Rewrite(Tone.FRIENDLY) to R.string.aichat__ai__rewrite_friendly,
     AiAction.Rewrite(Tone.PROFESSIONAL) to R.string.aichat__ai__rewrite_polite,
     AiAction.Rewrite(Tone.FUNNY) to R.string.aichat__ai__rewrite_funny,
     AiAction.Rewrite(Tone.FORMAL) to R.string.aichat__ai__rewrite_formal,
     AiAction.Rewrite(Tone.CASUAL) to R.string.aichat__ai__rewrite_casual,
+)
+
+private val RewriteMenuChips: List<Pair<AiAction, Int>> = listOf(
+    AiAction.Rephrase(RewriteMode.IMPROVE) to R.string.aichat__ai__rewrite_improve,
+    AiAction.Rephrase(RewriteMode.SHORTEN) to R.string.aichat__ai__rewrite_shorten,
+    AiAction.Rephrase(RewriteMode.EXPAND) to R.string.aichat__ai__rewrite_expand,
 )
 
 /** Reply tones, flirty first (the main use case). */
@@ -127,8 +130,17 @@ fun RowScope.AiSmartbarPanel(controller: AiAssistController) {
             AiAssistState.Closed -> Unit
             AiAssistState.Ready -> ActionChips(controller)
             AiAssistState.ChoosingReplyTone -> ToneChips(controller)
+            is AiAssistState.Submenu -> SubmenuChips(
+                controller, if (s.menu == AiMenu.TONE) ToneMenuChips else RewriteMenuChips,
+            )
+            AiAssistState.Chatting -> AiChatPanel(AiAssist.chat(LocalContext.current), controller::dismissMessage)
+            AiAssistState.NoIssues -> {
+                Message(R.string.aichat__ai__no_issues)
+                Chip(R.string.aichat__ai__ok) { controller.dismissMessage() }
+            }
             is AiAssistState.Translating -> TranslatePanel(controller, s)
-            is AiAssistState.Suggestions -> SuggestionPanel(controller, s.replies, s.stickerTags)
+            is AiAssistState.Suggestions -> SuggestionPanel(controller, s.replies, s.stickerTags, s.tone)
+            is AiAssistState.TextSummary -> TextSummaryPanel(controller, s.text)
             is AiAssistState.Summary -> SummaryPanel(controller, s.summary)
             is AiAssistState.Loading -> {
                 CircularProgressIndicator(
@@ -176,15 +188,32 @@ private fun ActionChips(controller: AiAssistController) {
         horizontalArrangement = Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        item { Chip(R.string.aichat__ai__suggest_replies, active = true) { controller.startReply() } }
+        item { Chip(R.string.aichat__ai__suggest_replies, active = true) { controller.quickReply() } }
+        item { Chip(R.string.aichat__ai__reply_tone_menu) { controller.startReply() } }
+        item { Chip(R.string.aichat__ai__ask_ai) { controller.openChat() } }
+        item { Chip(R.string.aichat__ai__correct) { controller.run(AiAction.Correct) } }
+        item { Chip(R.string.aichat__ai__rewrite_menu) { controller.openMenu(AiMenu.REWRITE) } }
+        item { Chip(R.string.aichat__ai__tone_menu) { controller.openMenu(AiMenu.TONE) } }
         item {
             val lang = keyboardOutputLang()
-            Chip(R.string.aichat__ai__write, active = true) { controller.run(AiAction.Write(lang)) }
+            Chip(R.string.aichat__ai__write) { controller.run(AiAction.Write(lang)) }
+        }
+        item {
+            val lang = keyboardOutputLang()
+            Chip(R.string.aichat__ai__summarize_text) { controller.run(AiAction.SummarizeText(lang)) }
+        }
+        item {
+            val lang = keyboardOutputLang()
             Chip(R.string.aichat__ai__summarize) { controller.requestSummary(lang) }
         }
-        items(AiChips) { (action, label) ->
-            Chip(label) { controller.run(action) }
-        }
+    }
+}
+
+@Composable
+private fun SubmenuChips(controller: AiAssistController, chips: List<Pair<AiAction, Int>>) {
+    LazyRow(modifier = Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+        item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
+        items(chips) { (action, label) -> Chip(label) { controller.run(action) } }
     }
 }
 
@@ -207,7 +236,12 @@ private fun ToneChips(controller: AiAssistController) {
  * replies as multi-line cards side by side.
  */
 @Composable
-private fun RowScope.SuggestionPanel(controller: AiAssistController, replies: List<String>, stickerTags: List<StickerTag>) {
+private fun RowScope.SuggestionPanel(
+    controller: AiAssistController,
+    replies: List<String>,
+    stickerTags: List<StickerTag>,
+    activeTone: Tone?,
+) {
     val rowHeight = FlorisImeSizing.smartbarHeight
     val cardAreaHeight = rowHeight * (AiSmartbarLayout.SUGGESTION_ROWS - 1)
     val maxLines = AiSmartbarLayout.cardMaxLines(cardAreaHeight.value / LocalDensity.current.fontScale)
@@ -217,9 +251,9 @@ private fun RowScope.SuggestionPanel(controller: AiAssistController, replies: Li
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                item { Chip(R.string.aichat__ai__back) { controller.startReply() } }
+                item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
                 items(ReplyTones) { (tone, label) ->
-                    Chip(label) { controller.requestReplies(tone) }
+                    Chip(label, active = tone == activeTone) { controller.requestReplies(tone) }
                 }
                 item { ReportChip(controller) }
             }
@@ -273,7 +307,7 @@ private fun RowScope.SummaryPanel(controller: AiAssistController, summary: Conve
         ) {
             item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
             item { InfoChip("❤️ $interest") }
-            item { Chip(R.string.aichat__ai__suggest_replies) { controller.startReply() } }
+            item { Chip(R.string.aichat__ai__suggest_replies) { controller.quickReply() } }
             item { ReportChip(controller) }
         }
         SnyggBox(
@@ -287,6 +321,34 @@ private fun RowScope.SummaryPanel(controller: AiAssistController, summary: Conve
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 6.dp),
+                fontSize = AiSmartbarLayout.TEXT_SIZE_SP.sp,
+                lineHeight = AiSmartbarLayout.LINE_HEIGHT_SP.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RowScope.TextSummaryPanel(controller: AiAssistController, text: String) {
+    val rowHeight = FlorisImeSizing.smartbarHeight
+    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().height(rowHeight),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            item { Chip(R.string.aichat__ai__back) { controller.dismissMessage() } }
+            item { Chip(R.string.aichat__ai__insert, active = true) { controller.insertSummary() } }
+            item { ReportChip(controller) }
+        }
+        SnyggBox(
+            elementName = FlorisImeUi.ClipboardFilterChip.elementName,
+            attributes = ChipAttrs,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 6.dp),
                 fontSize = AiSmartbarLayout.TEXT_SIZE_SP.sp,
                 lineHeight = AiSmartbarLayout.LINE_HEIGHT_SP.sp,
             )
@@ -383,7 +445,9 @@ private fun AiAssistState.Failed.messageRes(): Int =
 internal fun AiFailure.messageRes(): Int = when (this) {
     AiFailure.UNAVAILABLE -> R.string.aichat__ai__error_unavailable
     AiFailure.EMPTY_TEXT -> R.string.aichat__ai__error_empty
+    AiFailure.EMPTY_PROMPT -> R.string.aichat__ai__error_empty_prompt
     AiFailure.TOO_LONG -> R.string.aichat__ai__error_too_long
+    AiFailure.SUMMARY_TOO_LONG -> R.string.aichat__ai__error_summary_too_long
     AiFailure.NOT_SIGNED_IN -> R.string.aichat__ai__error_not_signed_in
     AiFailure.QUOTA -> R.string.aichat__ai__error_quota
     AiFailure.INSUFFICIENT_BALANCE -> R.string.aichat__error__insufficient_balance

@@ -12,12 +12,12 @@ import { User } from './user.entity';
 export type SessionClient = 'web' | 'extension' | 'mobile';
 
 /**
- * Refresh-token store (DAI-124 §2 `auth_sessions`). Each row represents one
- * issued refresh token. We persist only a SHA-256 hash of the opaque token —
+ * Session store (DAI-124 §2 `auth_sessions`). Each row binds access tokens
+ * and holds the current refresh token. We persist only a SHA-256 hash of the opaque token —
  * never the token itself — so a DB leak does not expose live credentials.
  *
- * Rotation: on `/auth/refresh` the presented row is revoked and a fresh row is
- * created (FR-A3). Logout sets `revoked_at` (FR-A4).
+ * Rotation replaces the hash in place (FR-A3). Logout sets `revoked_at`
+ * and invalidates both access and refresh credentials (FR-A4).
  */
 @Entity('auth_sessions')
 export class AuthSession {

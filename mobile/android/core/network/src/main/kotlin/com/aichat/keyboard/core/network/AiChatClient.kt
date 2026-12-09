@@ -11,15 +11,17 @@ import com.aichat.keyboard.core.network.model.AiContentReportRequest
 import com.aichat.keyboard.core.network.model.AuthTokensResponse
 import com.aichat.keyboard.core.network.model.ConversationListResponse
 import com.aichat.keyboard.core.network.model.DeleteAccountRequest
+import com.aichat.keyboard.core.network.model.KeyboardChatRequest
 import com.aichat.keyboard.core.network.model.KeyboardCorrectRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyRequest
 import com.aichat.keyboard.core.network.model.KeyboardReplyResponse
 import com.aichat.keyboard.core.network.model.KeyboardRewriteRequest
-import com.aichat.keyboard.core.network.model.KeyboardTextResponse
-import com.aichat.keyboard.core.network.model.KeyboardTranslateRequest
-import com.aichat.keyboard.core.network.model.KeyboardWriteRequest
 import com.aichat.keyboard.core.network.model.KeyboardSummarizeRequest
 import com.aichat.keyboard.core.network.model.KeyboardSummaryResponse
+import com.aichat.keyboard.core.network.model.KeyboardTextResponse
+import com.aichat.keyboard.core.network.model.KeyboardTextSummarizeRequest
+import com.aichat.keyboard.core.network.model.KeyboardTranslateRequest
+import com.aichat.keyboard.core.network.model.KeyboardWriteRequest
 import com.aichat.keyboard.core.network.model.LoginRequest
 import com.aichat.keyboard.core.network.model.LogoutRequest
 import com.aichat.keyboard.core.network.model.MeResponse
@@ -148,6 +150,12 @@ class AiChatClient internal constructor(
 
     suspend fun summarize(request: KeyboardSummarizeRequest): ApiResult<KeyboardSummaryResponse> =
         authed { api.summarize(request) }
+
+    suspend fun summarizeText(request: KeyboardTextSummarizeRequest): ApiResult<KeyboardTextResponse> =
+        authed { api.summarizeText(request) }
+
+    suspend fun chat(request: KeyboardChatRequest): ApiResult<KeyboardTextResponse> =
+        authed { api.chat(request) }
 
     /** Reports offensive or harmful AI output (Google Play generative-AI policy). */
     suspend fun reportAiContent(request: AiContentReportRequest): ApiResult<Unit> =

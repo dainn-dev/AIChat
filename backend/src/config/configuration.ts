@@ -23,6 +23,8 @@ export interface DatabaseConfig {
   password: string;
   name: string;
   ssl: boolean;
+  /** PEM CA bundle (or path to one) used to verify the server certificate. */
+  sslCa?: string;
 }
 
 export interface S3Config {
@@ -134,14 +136,16 @@ export interface MemoryConfig {
  * translates), `deepgram` (transcribes; the LLM translates) or `stub`
  * (keyless, deterministic; local/test).
  */
-export interface SttConfig {
-  provider: 'soniox' | 'deepgram' | 'stub';
-  apiKey?: string;
+type SttCredentials =
+  | { provider: 'stub'; apiKey?: never }
+  | { provider: 'soniox' | 'deepgram'; apiKey: string };
+
+export type SttConfig = SttCredentials & {
   sonioxModel: string;
   deepgramModel: string;
   /** Concurrent streams per user (a session streams tab and mic). */
   maxStreamsPerUser: number;
-}
+};
 
 export interface RedisConfig {
   host: string;
@@ -232,15 +236,33 @@ function toPrices(value: string | undefined): Record<string, [number, number]> {
   }
 }
 
-/** `STT_PROVIDER`, else the provider whose key is set, else the stub. */
-function sttProvider(): SttConfig['provider'] {
-  const explicit = process.env.STT_PROVIDER?.trim();
-  if (explicit === 'soniox' || explicit === 'deepgram' || explicit === 'stub') {
-    return explicit;
+/** Resolve the provider and its credential together; never borrow another key. */
+function sttCredentials(): SttCredentials {
+  if (process.env.STT_API_KEY?.trim()) {
+    throw new Error(
+      'STT_API_KEY is no longer supported. Move it to SONIOX_API_KEY or DEEPGRAM_API_KEY, as appropriate, and unset STT_API_KEY.',
+    );
   }
-  if (process.env.SONIOX_API_KEY?.trim()) return 'soniox';
-  if (process.env.DEEPGRAM_API_KEY?.trim()) return 'deepgram';
-  return 'stub';
+  const soniox = process.env.SONIOX_API_KEY?.trim();
+  const deepgram = process.env.DEEPGRAM_API_KEY?.trim();
+  const provider =
+    process.env.STT_PROVIDER?.trim() ||
+    (soniox ? 'soniox' : deepgram ? 'deepgram' : 'stub');
+
+  switch (provider) {
+    case 'stub':
+      return { provider };
+    case 'soniox':
+      if (!soniox)
+        throw new Error('STT_PROVIDER=soniox requires SONIOX_API_KEY.');
+      return { provider, apiKey: soniox };
+    case 'deepgram':
+      if (!deepgram)
+        throw new Error('STT_PROVIDER=deepgram requires DEEPGRAM_API_KEY.');
+      return { provider, apiKey: deepgram };
+    default:
+      throw new Error('STT_PROVIDER must be soniox, deepgram, or stub.');
+  }
 }
 
 export default () => ({
@@ -269,6 +291,7 @@ export default () => ({
     password: process.env.DATABASE_PASSWORD ?? 'aichat',
     name: process.env.DATABASE_NAME ?? 'aichat',
     ssl: toBool(process.env.DATABASE_SSL),
+    sslCa: process.env.DATABASE_SSL_CA || undefined,
   } satisfies DatabaseConfig,
   s3: {
     region: process.env.S3_REGION ?? 'us-east-1',
@@ -359,12 +382,7 @@ export default () => ({
     ),
   } satisfies MemoryConfig,
   stt: {
-    provider: sttProvider(),
-    apiKey:
-      process.env.STT_API_KEY?.trim() ||
-      process.env.SONIOX_API_KEY?.trim() ||
-      process.env.DEEPGRAM_API_KEY?.trim() ||
-      undefined,
+    ...sttCredentials(),
     sonioxModel: process.env.STT_SONIOX_MODEL?.trim() || 'stt-rt-v4',
     deepgramModel: process.env.STT_DEEPGRAM_MODEL?.trim() || 'nova-3',
     maxStreamsPerUser: toInt(process.env.STT_MAX_STREAMS_PER_USER, 2),

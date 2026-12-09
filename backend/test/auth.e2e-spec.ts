@@ -126,9 +126,13 @@ describe('Auth (e2e)', () => {
     expect(reused.status).toBe(401);
   });
 
-  it('logout revokes the refresh token (subsequent refresh is 401)', async () => {
+  it('logout rejects both access tokens issued before and after refresh', async () => {
     const login = await http().post('/auth/login').send({ email, password });
-    const refresh = login.body.refresh_token;
+    const rotated = await http()
+      .post('/auth/refresh')
+      .send({ refresh_token: login.body.refresh_token });
+    expect(rotated.status).toBe(200);
+    const refresh = rotated.body.refresh_token;
 
     const out = await http()
       .post('/auth/logout')
@@ -139,6 +143,12 @@ describe('Auth (e2e)', () => {
       .post('/auth/refresh')
       .send({ refresh_token: refresh });
     expect(afterLogout.status).toBe(401);
+    for (const access of [login.body.access_token, rotated.body.access_token]) {
+      expect(
+        (await http().get('/me').set('Authorization', `Bearer ${access}`))
+          .status,
+      ).toBe(401);
+    }
   });
 
   describe('AC-A5: protected routes require a valid access token', () => {
@@ -228,6 +238,14 @@ describe('Auth (e2e)', () => {
         .post('/auth/refresh')
         .send({ refresh_token: minted.body.refresh_token });
       expect(refresh.status).toBe(401);
+      expect(
+        (
+          await http()
+            .get('/me')
+            .set('Authorization', `Bearer ${minted.body.access_token}`)
+        ).status,
+      ).toBe(401);
+      expect((await http().get('/me').set(bearer())).status).toBe(200);
     });
 
     it('changes the profile and the password', async () => {
@@ -242,12 +260,29 @@ describe('Auth (e2e)', () => {
         .set(bearer())
         .send({ current_password: 'nope-nope', new_password: 'password456' });
       expect(wrong.status).toBe(403);
+      const other = await http()
+        .post('/auth/login')
+        .send({ email: accountEmail, password });
+      expect(other.status).toBe(200);
       const ok = await http().post('/me/password').set(bearer()).send({
         current_password: password,
         new_password: 'password456',
         client: 'web',
       });
       expect(ok.status).toBe(200);
+      for (const stale of [access, other.body.access_token]) {
+        expect(
+          (await http().get('/me').set('Authorization', `Bearer ${stale}`))
+            .status,
+        ).toBe(401);
+      }
+      expect(
+        (
+          await http()
+            .get('/me')
+            .set('Authorization', `Bearer ${ok.body.access_token}`)
+        ).status,
+      ).toBe(200);
       const login = await http()
         .post('/auth/login')
         .send({ email: accountEmail, password: 'password456' });
