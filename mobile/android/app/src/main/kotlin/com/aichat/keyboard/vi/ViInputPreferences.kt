@@ -52,5 +52,10 @@ fun PreferenceUiScope<FlorisPreferenceModel>.ViInputPreferenceGroup() {
             title = stringRes(R.string.aichat_vi__auto_restore_english__label),
             summary = stringRes(R.string.aichat_vi__auto_restore_english__summary),
         )
+        SwitchPreference(
+            prefs.aichatVietnamese.restoreWordAfterSpace,
+            title = stringRes(R.string.aichat_vi__restore_word_after_space__label),
+            summary = stringRes(R.string.aichat_vi__restore_word_after_space__summary),
+        )
     }
 }

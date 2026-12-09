@@ -12,4 +12,6 @@
     <string name="aichat_vi__tone_style__classic">Cũ: hòa, thủy</string>
     <string name="aichat_vi__auto_restore_english__label">Tự khôi phục từ tiếng Anh</string>
     <string name="aichat_vi__auto_restore_english__summary">Giữ nguyên các từ không phải tiếng Việt, ví dụ class, street, window</string>
+    <string name="aichat_vi__restore_word_after_space__label">Khôi phục từ khi xóa dấu cách</string>
+    <string name="aichat_vi__restore_word_after_space__summary">Tiếp tục thêm dấu vào từ vừa gõ sau khi xóa dấu cách ngay sau từ đó</string>
 </resources>

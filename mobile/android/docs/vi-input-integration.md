@@ -67,7 +67,7 @@ Event mapping (each hook is one line in `FB/ime/editor/EditorInstance.kt`, marke
 | Emoji / non-BMP key | `commitChar` (single grapheme) → `type(state, CharSequence)` | Commits the word, then the emoji, unchanged. Multi-code-point keys finish the word first. |
 | Space, enter, paste, media emoji | `commitText` | `finishWord`: replace the shown word with `composer.commitText(state)` (e.g. `uẻ` → `user`), reset, then FlorisBoard commits the text. |
 | Send / Go / Search action | `performEnterAction` | `finishWord` first, so the app receives the final text. |
-| Backspace | `deleteBackwards` | While composing: `composer.backspace(state)` and replace the word. Otherwise the normal delete. |
+| Backspace | `deleteBackwards` | While composing: `composer.backspace(state)` and replace the word. With word restoration enabled, deleting the single space just inserted after an unchanged word resumes composition. Otherwise the normal delete. |
 | Cursor move / selection | `handleSelectionUpdate` | Reset, unless the update is ours (see "Selection updates" below). |
 | Keyboard moves the cursor / selects | `setSelection`, `setSelectionSurrounding`, `performClipboardSelectAll` | `finishWord` first. |
 | Undo / redo | `performUndo`, `performRedo` | Reset (the editor rewrites the text itself). |
@@ -138,6 +138,7 @@ Keyboard settings (`FB/app/settings/keyboard/KeyboardScreen.kt`) start with a "T
 | Kiểu gõ: Telex / VNI | `aichat_vi__input_method` | Telex |
 | Kiểu đặt dấu: Mới (hoà, thuỷ) / Cũ (hòa, thủy) | `aichat_vi__tone_style` | Mới |
 | Tự khôi phục từ tiếng Anh | `aichat_vi__auto_restore_english` | on |
+| Khôi phục từ khi xóa dấu cách | `aichat_vi__restore_word_after_space` | off |
 
 The preferences live in `FlorisPreferenceModel.aichatVietnamese` (jetpref). The bridge reads them on every
 key, so a change applies to the next word without restarting the keyboard.
@@ -153,7 +154,10 @@ key, so a change applies to the next word without restarting the keyboard.
 
 Run: `./gradlew :app:testDebugUnitTest :vi-input:check`.
 
-## Future work
+## Reopening a word after Space
 
-- Backspace right after a committed word could re-open it for editing (some Vietnamese keyboards do this).
-  Out of scope for Phase 1.
+With "Khôi phục từ khi xóa dấu cách" on, immediately deleting a single space after a word resumes
+composition (`đa` → Space → Backspace → `s` → `đá`). The controller saves at most one word, and only
+when committing it did not change its displayed text. Backspace checks both the cursor position and
+the text before it before restoring the saved state. Typing another key, moving the cursor, or changing
+fields discards the saved word.

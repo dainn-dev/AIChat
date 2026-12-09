@@ -51,10 +51,15 @@ class ViInputBridge(private val context: Context, editor: AbstractEditorInstance
         scope = newScope
         val prefs by FlorisPreferenceStore
         val vi = prefs.aichatVietnamese
-        settings = ViInputSettings(vi.inputMethod.get(), vi.toneStyle.get(), vi.autoRestoreEnglish.get())
+        settings = ViInputSettings(
+            vi.inputMethod.get(), vi.toneStyle.get(), vi.autoRestoreEnglish.get(), vi.restoreWordAfterSpace.get(),
+        )
         newScope.launch {
-            combine(vi.inputMethod.asFlow(), vi.toneStyle.asFlow(), vi.autoRestoreEnglish.asFlow()) { method, tone, restore ->
-                ViInputSettings(method, tone, restore)
+            combine(
+                vi.inputMethod.asFlow(), vi.toneStyle.asFlow(), vi.autoRestoreEnglish.asFlow(),
+                vi.restoreWordAfterSpace.asFlow(),
+            ) { method, tone, restoreEnglish, restoreWord ->
+                ViInputSettings(method, tone, restoreEnglish, restoreWord)
             }.collect { settings = it }
         }
         // Leaving the Vietnamese subtype (globe key, subtype picker) ends the word right away, so a word
@@ -100,6 +105,9 @@ class ViInputBridge(private val context: Context, editor: AbstractEditorInstance
     fun backspace(): Boolean = isActive() && controller.onBackspace(port)
 
     fun finishWord() = controller.finishWord(port)
+
+    /** Commits a Space key normally and, if the setting is on, lets the engine track it for backspace. */
+    fun commitSpace(commit: () -> Boolean): Boolean = controller.commitSpace(port, commit)
 
     fun reset() = controller.reset()
 

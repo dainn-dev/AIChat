@@ -238,7 +238,13 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
      * @return True on success, false if an error occurred or the input connection is invalid.
      */
     override fun commitText(text: String): Boolean {
-        viInput.finishWord() // AIChat MODIFIED: space, enter, emoji, paste: commit the composed word first.
+        // AIChat MODIFIED: finish the word before inserting text; a single space can be undone.
+        if (text == SPACE) return viInput.commitSpace { commitTextWithSpacing(text) }
+        viInput.finishWord()
+        return commitTextWithSpacing(text)
+    }
+
+    private fun commitTextWithSpacing(text: String): Boolean {
         val isPhantomSpaceActive = phantomSpace.determine(text)
         autoSpace.setInactive()
         phantomSpace.setInactive()

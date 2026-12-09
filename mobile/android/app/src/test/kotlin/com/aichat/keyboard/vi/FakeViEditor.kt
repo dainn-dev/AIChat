@@ -119,7 +119,12 @@ class ViTestKeyboard(var settings: ViInputSettings = ViInputSettings.DEFAULT) {
      */
     fun key(key: String, spaceBefore: Boolean = false, spaceAfter: Boolean = false) {
         when (key) {
-            " ", "\n" -> {
+            " " -> controller.commitSpace(editor) {
+                editor.commit(key)
+                track()
+                true
+            }
+            "\n" -> {
                 controller.finishWord(editor)
                 editor.commit(key)
                 track()

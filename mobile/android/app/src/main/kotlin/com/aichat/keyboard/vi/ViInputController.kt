@@ -33,6 +33,12 @@ class ViInputController(private val settings: () -> ViInputSettings) {
     private var activeSettings: ViInputSettings? = null
     private var composer: VietnameseComposer? = null
 
+    /** Snapshot of the word immediately before a single space, eligible for the next backspace. */
+    private var wordBeforeSpace: ComposerState? = null
+
+    /** Acknowledgment for Space, which can arrive after Backspace returns to the old position. */
+    private var pendingSpaceCursor = NO_CURSOR
+
     /** Current word. [ComposerState.EMPTY] between words. */
     var state: ComposerState = ComposerState.EMPTY
         private set
@@ -60,7 +66,7 @@ class ViInputController(private val settings: () -> ViInputSettings) {
      */
     fun onKey(precedingText: CharSequence, key: String): Pair<Int, String> {
         val composer = currentComposer()
-        if (!state.isEmpty && !precedingText.endsWith(state.composingText)) {
+        if (wordBeforeSpace != null || (!state.isEmpty && !precedingText.endsWith(state.composingText))) {
             reset()
         }
         val previous = state.composingText
@@ -81,12 +87,26 @@ class ViInputController(private val settings: () -> ViInputSettings) {
     }
 
     /**
-     * Backspace while a word is being composed: the engine removes the last letter with its marks
-     * (`việt` -> `việ`). Returns false when there is no word, so the caller deletes normally.
+     * Removes a just-inserted space and reopens its word when eligible; otherwise the engine removes
+     * the last composing letter with its marks. Returns false when the caller should delete normally.
      */
     fun onBackspace(editor: ViEditorPort): Boolean {
-        if (state.isEmpty) return false
+        if (state.isEmpty && wordBeforeSpace == null) return false
         val composer = currentComposer()
+        val previousWord = wordBeforeSpace
+        if (previousWord != null) {
+            val spaceCursor = expectedCursor
+            val pending = pendingSpaceCursor
+            reset()
+            if (editor.cursorPosition() != spaceCursor ||
+                editor.textBeforeCursor()?.endsWith(previousWord.composingText + " ") != true ||
+                !editor.replaceBeforeCursor(1, "")
+            ) return false
+            state = previousWord
+            onEditApplied(editor.cursorPosition())
+            if (!state.isEmpty) pendingSpaceCursor = pending
+            return true
+        }
         if (state.isEmpty || !isWordBeforeCursor(editor)) {
             reset()
             return false
@@ -100,6 +120,28 @@ class ViInputController(private val settings: () -> ViInputSettings) {
         state = next
         onEditApplied(editor.cursorPosition())
         return true
+    }
+
+    /** Commits a single space normally, saving the just-committed word only if its text stayed intact. */
+    fun commitSpace(editor: ViEditorPort, commit: () -> Boolean): Boolean {
+        val wanted = settings()
+        val cursor = expectedCursor
+        val previous = state.takeIf {
+            wanted.restoreWordAfterSpace && wanted == activeSettings && !it.isEmpty &&
+                cursor != NO_CURSOR && cursor == editor.cursorPosition() && isWordBeforeCursor(editor) &&
+                composer?.commitText(it) == it.composingText
+        }
+        finishWord(editor)
+        val applied = commit()
+        if (applied && previous != null && editor.cursorPosition() == cursor + 1 &&
+            editor.textBeforeCursor()?.endsWith(previous.composingText + " ") == true
+        ) {
+            wordBeforeSpace = previous
+            expectedCursor = cursor + 1
+            pendingSpaceCursor = expectedCursor
+            wordStart = cursor - previous.composingText.length
+        }
+        return applied
     }
 
     /**
@@ -150,7 +192,13 @@ class ViInputController(private val settings: () -> ViInputSettings) {
      * back into `user` (documented limitation).
      */
     fun onSelectionUpdate(oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int, isExpectedByEditor: Boolean) {
-        if (state.isEmpty) return
+        if (state.isEmpty && wordBeforeSpace == null) return
+        // Space and its deletion can return to the same cursor before the editor acknowledges either.
+        // Only ignore the old Space position if FlorisBoard still has that edit queued.
+        if (pendingSpaceCursor != NO_CURSOR && newStart == pendingSpaceCursor && newEnd == newStart) {
+            pendingSpaceCursor = NO_CURSOR
+            if (isExpectedByEditor) return
+        }
         if (newStart == expectedCursor && newEnd == expectedCursor) return
         if (oldStart == newStart && oldEnd == newEnd && newStart == newEnd && newStart in wordStart..expectedCursor) return
         val movedFromOurPosition = oldStart == expectedCursor && oldEnd == expectedCursor
@@ -160,6 +208,8 @@ class ViInputController(private val settings: () -> ViInputSettings) {
 
     /** Forgets the current word without touching the editor (field change, candidate picked, ...). */
     fun reset() {
+        wordBeforeSpace = null
+        pendingSpaceCursor = NO_CURSOR
         state = ComposerState.EMPTY
         expectedCursor = NO_CURSOR
         wordStart = NO_CURSOR

@@ -91,6 +91,65 @@ class ViInputControllerTest {
     }
 
     @Test
+    fun `Telex can add a tone after backspacing the space`() {
+        val kb = ViTestKeyboard(ViInputSettings(restoreWordAfterSpace = true))
+        kb.type("xin dda ")
+        kb.deliverUpdates()
+        assertEquals("xin đa ", kb.editor.text)
+        assertEquals("", kb.composing)
+
+        kb.backspace()
+        assertEquals("xin đa", kb.editor.text)
+        kb.type("s")
+
+        assertEquals("xin đá", kb.editor.text)
+    }
+
+    @Test
+    fun `VNI can add a tone with delayed selection updates`() {
+        val kb = ViTestKeyboard(vni.copy(restoreWordAfterSpace = true))
+        kb.type("d9a ")
+        kb.backspace()
+        kb.deliverUpdates()
+        kb.type("1")
+
+        assertEquals("đá", kb.editor.text)
+    }
+
+    @Test
+    fun `moving away and back discards the saved word`() {
+        val kb = ViTestKeyboard(ViInputSettings(restoreWordAfterSpace = true))
+        kb.type("dda ")
+        kb.tapAt(0)
+        kb.tapAt(3)
+        kb.backspace()
+        kb.type("s")
+
+        assertEquals("đas", kb.editor.text)
+    }
+
+    @Test
+    fun `same cursor with externally replaced text does not reopen the word`() {
+        val kb = ViTestKeyboard(ViInputSettings(restoreWordAfterSpace = true))
+        kb.type("dda ")
+        kb.editor.replaceAllExternally("ba ")
+        kb.backspace()
+        kb.type("s")
+
+        assertEquals("bas", kb.editor.text)
+    }
+
+    @Test
+    fun `a second space discards the saved word`() {
+        val kb = ViTestKeyboard(ViInputSettings(restoreWordAfterSpace = true))
+        kb.type("dda  ")
+        repeat(2) { kb.backspace() }
+        kb.type("s")
+
+        assertEquals("đas", kb.editor.text)
+    }
+
+    @Test
     fun `emoji commits the word and passes through unchanged`() {
         val kb = ViTestKeyboard()
         kb.type("uwf")

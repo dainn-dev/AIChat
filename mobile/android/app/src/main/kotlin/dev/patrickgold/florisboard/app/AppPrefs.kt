@@ -649,6 +649,10 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "aichat_vi__auto_restore_english",
             default = true,
         )
+        val restoreWordAfterSpace = boolean(
+            key = "aichat_vi__restore_word_after_space",
+            default = false,
+        )
     }
 
     // AIChat MODIFIED: the AI assistant (AI button, chat reader entry) is opt-in, off by default
