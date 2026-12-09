@@ -1,6 +1,8 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { googleChat } from '../adapters/google-chat';
 import { whatsApp } from '../adapters/whatsapp';
+import { additionalAdapter } from '../adapters/additional-chat';
+import { CHAT_MATCHES, chatSite } from '../core/chat-sites';
 import { AutoChip } from '../ui/AutoChip';
 import { startAutoTranslate } from '../ui/auto-translate';
 import { createHost, renderInto } from '../ui/mount';
@@ -12,12 +14,12 @@ const FOLLOW_MS = 300;
 
 export default defineContentScript({
   // Gmail embeds Chat in a frame of one of these URLs.
-  matches: ['https://chat.google.com/*', 'https://mail.google.com/chat/*',
-    'https://web.whatsapp.com/*'],
+  matches: CHAT_MATCHES,
   allFrames: true,
   main(ctx) {
-    const adapter =
-      location.hostname === 'web.whatsapp.com' ? whatsApp : googleChat;
+    const site = chatSite(location.href);
+    if (!site) return;
+    const adapter = site === 'whatsApp' ? whatsApp : site === 'googleChat' ? googleChat : additionalAdapter(site);
     const hosts = new Map<HTMLElement, { host: HTMLElement; text: string }>();
 
     function scanMessages() {
